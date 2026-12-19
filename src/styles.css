@@ -1086,6 +1086,11 @@ dialog.modal.full-modal {
   padding: 0 12px;
 }
 
+.field input.secret-input {
+  -webkit-text-security: disc;
+  text-security: disc;
+}
+
 .field textarea {
   min-height: 86px;
   padding: 11px 12px;

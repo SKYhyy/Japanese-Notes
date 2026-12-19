@@ -120,11 +120,18 @@ export function SettingsDialog({
         <label className="field">
           <span>DeepSeek API Key</span>
           <input
-            type="password"
+            className="secret-input"
+            type="text"
+            name="deepseek-api-key"
             value={keyValue}
             onChange={(event) => setKeyValue(event.target.value)}
             placeholder="sk-..."
             autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            data-lpignore="true"
+            data-1p-ignore="true"
           />
         </label>
         <p className="field-note">

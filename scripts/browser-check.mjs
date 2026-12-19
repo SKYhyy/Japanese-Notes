@@ -354,7 +354,17 @@ await context.setOffline(false)
 await page.evaluate(() => window.dispatchEvent(new Event('online')))
 
 await page.getByRole('button', { name: '打开设置与备份' }).click()
-await page.getByLabel('DeepSeek API Key').fill('sk-browser-test')
+const apiKeyInput = page.getByLabel('DeepSeek API Key')
+if ((await apiKeyInput.getAttribute('type')) !== 'text') {
+  throw new Error('API key input must not be recognized as a password field')
+}
+const textSecurity = await apiKeyInput.evaluate((element) =>
+  getComputedStyle(element).getPropertyValue('-webkit-text-security'),
+)
+if (textSecurity.trim() !== 'disc') {
+  throw new Error(`API key input is not visually masked: ${textSecurity}`)
+}
+await apiKeyInput.fill('sk-browser-test')
 await page.getByRole('button', { name: '保存密钥' }).click()
 await page.getByText('API Key 已保存在此设备。').waitFor()
 await page.getByRole('button', { name: '关闭' }).click()
@@ -507,6 +517,7 @@ console.log(
       markdownRendered: true,
       chineseFont: true,
       installPromptUi: true,
+      apiKeyMaskedWithoutPasswordField: true,
       balanceLoaded: true,
       offlineReload: true,
       aiWaitingFlow: true,
