@@ -208,6 +208,14 @@ export function SettingsDialog({
           </div>
         )}
       </section>
+
+      <section className="settings-section">
+        <h3>安装到手机</h3>
+        <p className="settings-copy">
+          使用手机 Chrome 或 Edge 打开线上地址后，在浏览器菜单中选择“安装应用”或“添加到主屏幕”。
+          首次打开需要联网完成缓存，安装后即可离线使用。
+        </p>
+      </section>
     </Modal>
   )
 }

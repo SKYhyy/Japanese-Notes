@@ -146,3 +146,11 @@ export function StarIcon({ filled = false, ...props }: IconProps & { filled?: bo
     </IconBase>
   )
 }
+
+export function InstallIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M12 4v10M8 10l4 4 4-4M5 19h14" />
+    </IconBase>
+  )
+}

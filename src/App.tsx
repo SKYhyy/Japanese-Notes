@@ -20,9 +20,10 @@ import { errorMessage } from './errors'
 import { getApiKey } from './settings'
 import { INITIAL_VOCABULARY, INITIAL_VOCABULARY_SEED } from './seedData'
 import { useDeepSeekBalance } from './useDeepSeekBalance'
+import { useInstallPrompt } from './useInstallPrompt'
 import { AiManageView } from './components/AiManageView'
 import { EntryEditor } from './components/EntryEditor'
-import { BookIcon, GearIcon, SparkIcon, TrayIcon } from './components/Icons'
+import { BookIcon, GearIcon, InstallIcon, SparkIcon, TrayIcon } from './components/Icons'
 import { LibraryView } from './components/LibraryView'
 import { SettingsDialog } from './components/SettingsDialog'
 import { WaitingView } from './components/WaitingView'
@@ -64,6 +65,7 @@ export default function App() {
   const [apiKey, setApiKey] = useState(getApiKey)
   const online = useOnlineStatus()
   const deepSeekBalance = useDeepSeekBalance(apiKey, online)
+  const installPrompt = useInstallPrompt()
 
   const refresh = useCallback(async () => {
     try {
@@ -147,14 +149,27 @@ export default function App() {
             <small>{online ? '本地词库 · 离线可用' : '当前离线 · 本地功能可用'}</small>
           </div>
         </div>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="打开设置与备份"
-          onClick={() => setSettingsOpen(true)}
-        >
-          <GearIcon />
-        </button>
+        <div className="header-actions">
+          {installPrompt.canInstall && (
+            <button
+              type="button"
+              className="install-app-button"
+              aria-label="安装应用到设备"
+              onClick={() => void installPrompt.install()}
+            >
+              <InstallIcon />
+              <span>安装</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="打开设置与备份"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <GearIcon />
+          </button>
+        </div>
       </header>
 
       <main id="main-content">

@@ -1,6 +1,9 @@
 :root {
-  font-family: 'Noto Sans SC Variable', 'Noto Sans SC', 'Noto Sans JP Variable',
-    system-ui, sans-serif;
+  --font-ui: 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC',
+    'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', system-ui, sans-serif;
+  --font-jp: 'Yu Gothic UI', 'Yu Gothic', 'Hiragino Sans', 'Noto Sans CJK JP',
+    'Noto Sans JP', 'Microsoft YaHei UI', sans-serif;
+  font-family: var(--font-ui);
   color: #ece9e1;
   background: #0e1110;
   font-synthesis: none;
@@ -129,7 +132,7 @@ svg {
 }
 
 .brand strong {
-  font-family: 'Noto Sans JP Variable', 'Noto Sans SC Variable', system-ui, sans-serif;
+  font-family: var(--font-jp);
   font-size: 0.96rem;
   font-weight: 660;
   letter-spacing: 0.015em;
@@ -162,6 +165,31 @@ svg {
 .icon-button svg {
   width: 22px;
   height: 22px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.install-app-button {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid rgba(216, 117, 80, 0.28);
+  border-radius: 13px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 0.78rem;
+  font-weight: 620;
+}
+
+.install-app-button svg {
+  width: 17px;
+  height: 17px;
 }
 
 main {
@@ -626,7 +654,7 @@ textarea::placeholder {
 }
 
 .entry-headword {
-  font-family: 'Noto Sans JP Variable', 'Noto Sans JP', system-ui, sans-serif;
+  font-family: var(--font-jp);
   color: var(--text);
   font-size: 1.03rem;
   font-weight: 670;
@@ -634,7 +662,7 @@ textarea::placeholder {
 }
 
 .entry-secondary {
-  font-family: 'Noto Sans JP Variable', 'Noto Sans JP', system-ui, sans-serif;
+  font-family: var(--font-jp);
   margin-left: 0.04em;
   color: var(--muted);
   font-size: 0.84rem;
@@ -1136,7 +1164,7 @@ dialog.modal.full-modal {
 }
 
 .raw-source p {
-  font-family: 'Noto Sans JP Variable', 'Noto Sans JP', system-ui, sans-serif;
+  font-family: var(--font-jp);
   margin: 5px 0 0;
   font-size: 1.02rem;
   font-weight: 530;
@@ -1744,6 +1772,16 @@ dialog.modal.full-modal {
   .sticky-actions .primary-button,
   .sticky-actions .danger-button {
     width: 100%;
+  }
+}
+
+@media (max-width: 360px) {
+  .install-app-button {
+    padding-inline: 9px;
+  }
+
+  .install-app-button span {
+    display: none;
   }
 }
 

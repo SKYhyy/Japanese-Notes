@@ -159,6 +159,16 @@ page.on('console', (message) => {
 
 await page.goto(baseUrl, { waitUntil: 'networkidle' })
 await page.getByRole('heading', { name: '词库' }).waitFor()
+await page.evaluate(() => {
+  const event = new Event('beforeinstallprompt')
+  event.prompt = async () => {}
+  event.userChoice = Promise.resolve({ outcome: 'accepted', platform: 'web' })
+  window.dispatchEvent(event)
+})
+const installButton = page.getByRole('button', { name: '安装应用到设备' })
+await installButton.waitFor()
+await installButton.click()
+await installButton.waitFor({ state: 'detached' })
 
 const expectedListOrder = ['動詞', '名詞', '形容詞', '数詞', '他', '文型']
 const listOrder = await page.locator('.list-row strong').allTextContents()
@@ -362,7 +372,7 @@ await page.locator('.message-markdown blockquote').waitFor()
 const markdownFont = await page.locator('.message-markdown').evaluate((element) =>
   getComputedStyle(element).fontFamily,
 )
-if (!markdownFont.includes('Noto Sans SC Variable')) {
+if (!markdownFont.includes('Microsoft YaHei')) {
   throw new Error(`Chinese font was not applied to Markdown answers: ${markdownFont}`)
 }
 await page.screenshot({ path: `${outputDir}/markdown-390.png`, fullPage: false })
@@ -496,6 +506,7 @@ console.log(
       patternWholeHeadword: true,
       markdownRendered: true,
       chineseFont: true,
+      installPromptUi: true,
       balanceLoaded: true,
       offlineReload: true,
       aiWaitingFlow: true,
