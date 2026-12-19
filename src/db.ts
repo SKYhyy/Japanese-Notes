@@ -1,0 +1,334 @@
+import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import {
+  draftToEntry,
+  entryList,
+  entrySchema,
+  entryToDraft,
+  LIBRARY_LISTS,
+  newId,
+  normalizeEntry,
+  nowIso,
+  sortEntries,
+  sortWaitingItems,
+  waitingItemSchema,
+  type Entry,
+  type EntryDraft,
+  type WaitingItem,
+} from './domain'
+import type { SeedList } from './seedData'
+
+const DB_NAME = 'japanese-notes'
+const DB_VERSION = 2
+
+type MetaEntry = {
+  key: string
+  value: string
+}
+
+interface JapaneseDb extends DBSchema {
+  entries: {
+    key: string
+    value: Entry
+  }
+  waiting: {
+    key: string
+    value: WaitingItem
+  }
+  meta: {
+    key: string
+    value: MetaEntry
+  }
+}
+
+let dbPromise: Promise<IDBPDatabase<JapaneseDb>> | null = null
+
+function getDb() {
+  if (!dbPromise) {
+    dbPromise = openDB<JapaneseDb>(DB_NAME, DB_VERSION, {
+      upgrade(db) {
+        if (!db.objectStoreNames.contains('entries')) {
+          db.createObjectStore('entries', { keyPath: 'id' })
+        }
+        if (!db.objectStoreNames.contains('waiting')) {
+          db.createObjectStore('waiting', { keyPath: 'id' })
+        }
+        if (!db.objectStoreNames.contains('meta')) {
+          db.createObjectStore('meta', { keyPath: 'key' })
+        }
+      },
+    })
+  }
+  return dbPromise
+}
+
+export async function listEntries() {
+  const db = await getDb()
+  const entries = await db.getAll('entries')
+  return sortEntries(entries.map(normalizeEntry))
+}
+
+export async function putEntry(entry: Entry) {
+  const valid = normalizeEntry(entrySchema.parse(entry))
+  const db = await getDb()
+  await db.put('entries', valid)
+  return valid
+}
+
+export async function normalizeStoredPatterns() {
+  const db = await getDb()
+  const tx = db.transaction('entries', 'readwrite')
+  const store = tx.objectStore('entries')
+  const entries = await store.getAll()
+  let changed = 0
+  for (const entry of entries) {
+    const normalized = normalizeEntry(entry)
+    if (normalized !== entry) {
+      store.put(entrySchema.parse(normalized))
+      changed += 1
+    }
+  }
+  await tx.done
+  return changed
+}
+
+export async function removeEntry(id: string) {
+  const db = await getDb()
+  await db.delete('entries', id)
+}
+
+function contentKey(list: string, draft: ReturnType<typeof entryToDraft>) {
+  return JSON.stringify([
+    list,
+    draft.kind,
+    draft.kind === 'word' ? draft.category : null,
+    draft.headword,
+    draft.secondaryForms,
+    draft.meaning,
+    draft.kind === 'word' && draft.category === 'verb' ? draft.verbClass : null,
+    draft.kind === 'word' && draft.category === 'verb' ? draft.transitivity : null,
+    draft.kind === 'word' && draft.category === 'adjective' ? draft.adjectiveClass : null,
+  ])
+}
+
+export async function seedVocabularyIfNeeded(lists: SeedList[], marker: string) {
+  const db = await getDb()
+  const tx = db.transaction(['entries', 'meta'], 'readwrite')
+  const entryStore = tx.objectStore('entries')
+  const metaStore = tx.objectStore('meta')
+  const alreadySeeded = await metaStore.get('vocabulary-seed')
+  if (alreadySeeded) {
+    await tx.done
+    return 0
+  }
+
+  const existing = await entryStore.getAll()
+  const existingIds = new Set(existing.map((entry) => entry.id))
+  const existingKeys = new Set(
+    existing.map((entry) => contentKey(entryList(entry), entryToDraft(entry))),
+  )
+  const nextPosition = new Map<string, number>()
+  for (const list of LIBRARY_LISTS) {
+    const positions = existing
+      .filter((entry) => entryList(entry) === list)
+      .map((entry) => entry.position ?? (Date.parse(entry.createdAt) || 0))
+    nextPosition.set(list, positions.length ? Math.max(...positions) + 1 : 0)
+  }
+
+  const stamp = '2026-12-19T00:00:00.000Z'
+  let inserted = 0
+  for (const { list, entries } of lists) {
+    let position = nextPosition.get(list) ?? 0
+    entries.forEach((draft, index) => {
+      const key = contentKey(list, draft)
+      const id = `seed-${list}-${String(index + 1).padStart(4, '0')}`
+      if (existingIds.has(id) || existingKeys.has(key)) return
+      const entry = normalizeEntry(
+        entrySchema.parse({
+          ...draft,
+          id,
+          createdAt: stamp,
+          updatedAt: stamp,
+          position: position++,
+          favorite: false,
+        }),
+      )
+      entryStore.put(entry)
+      existingIds.add(id)
+      existingKeys.add(key)
+      inserted += 1
+    })
+  }
+
+  metaStore.put({ key: 'vocabulary-seed', value: marker })
+  await tx.done
+  return inserted
+}
+
+export async function reorderEntries(orderedIds: string[]) {
+  if (!orderedIds.length) return
+  if (new Set(orderedIds).size !== orderedIds.length) {
+    throw new Error('排序列表包含重复条目')
+  }
+
+  const db = await getDb()
+  const tx = db.transaction('entries', 'readwrite')
+  const store = tx.objectStore('entries')
+  const entries: Entry[] = []
+
+  for (const id of orderedIds) {
+    const entry = await store.get(id)
+    if (!entry) throw new Error('待排序条目不存在')
+    entries.push(entry)
+  }
+
+  const list = entryList(entries[0]!)
+  if (entries.some((entry) => entryList(entry) !== list)) {
+    throw new Error('只能在同一列表内排序')
+  }
+
+  for (let index = 0; index < entries.length; index += 1) {
+    await store.put(entrySchema.parse({ ...entries[index]!, position: index }))
+  }
+  await tx.done
+}
+
+export async function listWaitingItems() {
+  const db = await getDb()
+  const items = await db.getAll('waiting')
+  return sortWaitingItems(items)
+}
+
+export async function addWaitingItem(rawText: string) {
+  const stamp = nowIso()
+  const item = waitingItemSchema.parse({
+    id: newId(),
+    rawText,
+    status: 'queued',
+    messages: [],
+    createdAt: stamp,
+    updatedAt: stamp,
+    discardedAt: null,
+  })
+  const db = await getDb()
+  await db.put('waiting', item)
+  return item
+}
+
+export async function putWaitingItem(item: WaitingItem) {
+  const valid = waitingItemSchema.parse(item)
+  const db = await getDb()
+  await db.put('waiting', valid)
+  return valid
+}
+
+export async function discardWaitingItem(id: string) {
+  const db = await getDb()
+  const item = await db.get('waiting', id)
+  if (!item) throw new Error('待整理条目不存在')
+  const stamp = nowIso()
+  const next: WaitingItem = {
+    ...item,
+    status: 'discarded',
+    discardedAt: stamp,
+    updatedAt: stamp,
+  }
+  await db.put('waiting', next)
+  return next
+}
+
+export async function restoreWaitingItem(id: string) {
+  const db = await getDb()
+  const item = await db.get('waiting', id)
+  if (!item) throw new Error('历史条目不存在')
+  const next: WaitingItem = {
+    ...item,
+    status: 'queued',
+    discardedAt: null,
+    updatedAt: nowIso(),
+  }
+  await db.put('waiting', next)
+  return next
+}
+
+export async function removeWaitingItem(id: string) {
+  const db = await getDb()
+  await db.delete('waiting', id)
+}
+
+export async function finalizeWaitingItem(
+  waitingId: string,
+  drafts: EntryDraft[],
+) {
+  const db = await getDb()
+  const tx = db.transaction(['entries', 'waiting'], 'readwrite')
+  const entryStore = tx.objectStore('entries')
+  const waitingStore = tx.objectStore('waiting')
+
+  const current = await waitingStore.get(waitingId)
+  if (!current) throw new Error('待整理条目不存在')
+
+  const startPosition = Date.now()
+  const entries = drafts.map((draft, index) =>
+    entrySchema.parse({ ...draftToEntry(draft), position: startPosition + index }),
+  )
+  for (const entry of entries) {
+    await entryStore.put(entry)
+  }
+  await waitingStore.delete(waitingId)
+  await tx.done
+  return entries
+}
+
+export async function applyEntryOperations(
+  entriesToPut: Entry[],
+  idsToDelete: string[],
+) {
+  const db = await getDb()
+  const tx = db.transaction('entries', 'readwrite')
+  const store = tx.objectStore('entries')
+  for (const entry of entriesToPut) {
+    await store.put(normalizeEntry(entrySchema.parse(entry)))
+  }
+  for (const id of idsToDelete) {
+    await store.delete(id)
+  }
+  await tx.done
+}
+
+export async function replaceAllData(entries: Entry[], waitingItems: WaitingItem[]) {
+  const db = await getDb()
+  const tx = db.transaction(['entries', 'waiting'], 'readwrite')
+  const entryStore = tx.objectStore('entries')
+  const waitingStore = tx.objectStore('waiting')
+
+  await entryStore.clear()
+  await waitingStore.clear()
+
+  for (const entry of entries) {
+    await entryStore.put(normalizeEntry(entrySchema.parse(entry)))
+  }
+  for (const item of waitingItems) {
+    await waitingStore.put(waitingItemSchema.parse(item))
+  }
+  await tx.done
+}
+
+export async function replaceEntriesFromBackup(
+  entries: Entry[],
+  waitingItems: WaitingItem[],
+) {
+  await replaceAllData(entries, waitingItems)
+}
+
+export async function resetDatabaseForTests() {
+  if (dbPromise) {
+    const db = await dbPromise
+    db.close()
+    dbPromise = null
+  }
+  await deleteDB(DB_NAME)
+}
+
+export function entryAsDraft(entry: Entry) {
+  return entryToDraft(entry)
+}
