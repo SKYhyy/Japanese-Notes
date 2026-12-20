@@ -164,6 +164,10 @@ async function expectNoPlaceholder(locator, label) {
 
 await page.goto(baseUrl, { waitUntil: 'networkidle' })
 await page.getByRole('heading', { name: '词库' }).waitFor()
+const faviconHref = await page.locator('link[rel="icon"]').getAttribute('href')
+if (!faviconHref?.includes('favicon-bookmark.svg')) {
+  throw new Error(`Unexpected favicon URL: ${faviconHref}`)
+}
 if ((await page.getByText('个人日语资料库').count()) !== 0) {
   throw new Error('Library eyebrow copy should be removed')
 }
@@ -594,6 +598,10 @@ const iconResponse = await desktopPage.request.get(
   new URL('icon-512-bookmark.png', baseUrl).href,
 )
 if (!iconResponse.ok()) throw new Error('Bookmark icon was not reachable')
+const faviconResponse = await desktopPage.request.get(
+  new URL('favicon-bookmark.svg', baseUrl).href,
+)
+if (!faviconResponse.ok()) throw new Error('Cache-busted favicon was not reachable')
 
 if (browserErrors.length) {
   throw new Error(`Browser console errors:\n${browserErrors.join('\n')}`)
@@ -632,6 +640,7 @@ console.log(
       noHorizontalOverflow: true,
       manifestName: manifest.name,
       bookmarkIcon: true,
+      cacheBustedFavicon: true,
       browserErrors,
     },
     null,

@@ -20,8 +20,8 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         injectRegister: 'auto',
         includeAssets: [
-          'favicon.svg',
-          'icon.svg',
+          'favicon-bookmark.svg',
+          'icon-bookmark.svg',
           'apple-touch-icon-bookmark.png',
           'OFL.txt',
         ],
