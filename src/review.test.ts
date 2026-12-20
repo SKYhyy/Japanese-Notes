@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_REVIEW_SCOPE, type Entry } from './domain'
 import {
   chooseReviewEntry,
+  getReviewScopeStats,
   initialReviewSchedule,
   nextManualReviewLevel,
   recordReview,
@@ -37,6 +38,33 @@ describe('flashcard review scheduling', () => {
         '2026-12-20T00:00:00.000Z',
       ).level,
     ).toBe(2)
+  })
+
+  it('counts only entries inside the selected review scope', () => {
+    const entries = [
+      withReview(makeEntry(cleanupDraft, 'new'), 1, null),
+      withReview(makeEntry(cleanupDraft, 'unfamiliar', 1), 0, '2026-12-01T00:00:00.000Z'),
+      withReview(makeEntry(cleanupDraft, 'somewhat', 2), 1, '2026-12-01T00:00:00.000Z'),
+      withReview(makeEntry(cleanupDraft, 'familiar', 3), 2, '2026-12-01T00:00:00.000Z'),
+      makeEntry(nounDraft, 'excluded', 4),
+    ]
+    const scope = {
+      lists: ['verb' as const],
+      buckets: ['new' as const, 'unfamiliar' as const, 'somewhat' as const, 'familiar' as const],
+      direction: 'zh-ja' as const,
+    }
+    expect(getReviewScopeStats(entries, scope)).toEqual({
+      total: 4,
+      new: 1,
+      unfamiliar: 1,
+      somewhat: 1,
+    })
+    expect(
+      getReviewScopeStats(entries, {
+        ...scope,
+        buckets: ['new', 'unfamiliar', 'somewhat'],
+      }),
+    ).toEqual({ total: 3, new: 1, unfamiliar: 1, somewhat: 1 })
   })
 
   it('bounces the manual star through familiar, somewhat and unfamiliar', () => {

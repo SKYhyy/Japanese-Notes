@@ -1650,6 +1650,41 @@ dialog.modal.full-modal {
   margin-right: -8px;
 }
 
+.review-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin: -4px 0 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.review-stats > div {
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+  border-left: 1px solid var(--line-soft);
+}
+
+.review-stats > div:first-child {
+  border-left: 0;
+}
+
+.review-stats dt {
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 1.2;
+}
+
+.review-stats dd {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.96rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
 .flashcard-stage {
   position: relative;
   display: grid;
@@ -1871,8 +1906,31 @@ dialog.modal.full-modal {
   min-height: calc(100dvh - 190px);
 }
 
+.assistant-pinned {
+  position: sticky;
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  z-index: 18;
+  margin: 0 -4px 8px;
+  padding: 2px 4px 10px;
+  background: linear-gradient(
+    to bottom,
+    rgba(14, 17, 16, 0.99) 0,
+    rgba(14, 17, 16, 0.97) calc(100% - 10px),
+    transparent 100%
+  );
+  backdrop-filter: blur(14px);
+}
+
 .assistant-heading {
   margin-bottom: 14px;
+}
+
+.assistant-pinned .assistant-heading {
+  margin-bottom: 10px;
+}
+
+.assistant-pinned .balance-strip {
+  margin-bottom: 0;
 }
 
 .new-chat-button {

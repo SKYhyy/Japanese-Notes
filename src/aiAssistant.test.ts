@@ -97,6 +97,85 @@ describe('AI assistant retrieval', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it('accepts alternate answer containers when operations are omitted', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          mode: 'answer',
+          lists: ['verb'],
+          verbClasses: [],
+          transitivity: [],
+          adjectiveClasses: [],
+          terms: ['片付ける'],
+          match: 'any',
+          scanAll: false,
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ content: { text: '灵活答案' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await runAiAssistant(
+      'sk-test',
+      '片付ける是什么意思',
+      [makeEntry(cleanupDraft, 'verb')],
+      { messages: [] },
+    )
+    expect(result.answer).toBe('灵活答案')
+    expect(result.operations).toEqual([])
+  })
+
+  it('retries an empty assistant answer once with a repair request', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          mode: 'answer',
+          lists: ['verb'],
+          verbClasses: [],
+          transitivity: [],
+          adjectiveClasses: [],
+          terms: ['片付ける'],
+          match: 'any',
+          scanAll: false,
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ answer: '', operations: [] }))
+      .mockResolvedValueOnce(jsonResponse({ answer: '重试后的有效回答', operations: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await runAiAssistant(
+      'sk-test',
+      '片付ける是什么意思',
+      [makeEntry(cleanupDraft, 'verb')],
+      { messages: [] },
+    )
+    expect(result.answer).toBe('重试后的有效回答')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    const retryBody = JSON.parse(
+      String((fetchMock.mock.calls[2] as unknown as [string, RequestInit])[1].body),
+    )
+    expect(retryBody.messages.at(-1).content).toContain('上一次没有返回可用结果')
+  })
+
+  it('falls back to a local retrieval plan when both planner replies are malformed', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ unexpected: 'plan' }))
+      .mockResolvedValueOnce(jsonResponse({ unexpected: 'plan' }))
+      .mockResolvedValueOnce(jsonResponse({ answer: '兜底回答', operations: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await runAiAssistant(
+      'sk-test',
+      '片付ける是什么意思',
+      [makeEntry(cleanupDraft, 'verb')],
+      { messages: [] },
+    )
+    expect(result.answer).toBe('兜底回答')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
   it('keeps edit proposals when a multi-batch turn also asks for an answer', async () => {
     const fetchMock = vi
       .fn()

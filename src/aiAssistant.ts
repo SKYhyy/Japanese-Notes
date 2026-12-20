@@ -8,7 +8,6 @@ import {
 } from './ai'
 import {
   ADJECTIVE_CLASSES,
-  aiGlobalOperationSchema,
   entryList,
   entryToDraft,
   LIBRARY_LISTS,
@@ -19,6 +18,7 @@ import {
   type AiConversation,
   type AiGlobalOperation,
   type Entry,
+  type LibraryList,
 } from './domain'
 
 const HISTORY_CHARS = 6000
@@ -39,12 +39,7 @@ const searchPlanSchema = z
   })
   .strict()
 
-const assistantResponseSchema = z
-  .object({
-    answer: z.string().max(100_000),
-    operations: z.array(aiGlobalOperationSchema).max(5000),
-  })
-  .strict()
+type SearchPlan = z.infer<typeof searchPlanSchema>
 
 export type AiAssistantResult = {
   answer: string
@@ -55,6 +50,83 @@ export type AiAssistantResult = {
 type AssistantContext = {
   history: DeepSeekMessage[]
   referencedEntries: Entry[]
+}
+
+type BatchAnswer = {
+  answer: string
+  operations: AiGlobalOperation[]
+}
+
+const ANSWER_KEYS = [
+  'answer',
+  'response',
+  'result',
+  'text',
+  'content',
+  'message',
+  'output',
+  'reply',
+  'markdown',
+  'answer_markdown',
+] as const
+
+const OPERATION_LIST_KEYS = [
+  'operations',
+  'ops',
+  'actions',
+  'proposals',
+  'changes',
+  'updates',
+  'creates',
+  'create',
+  'additions',
+  'edits',
+  'deletes',
+  'delete',
+  'removals',
+  'items',
+] as const
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function extractAnswer(payload: unknown, depth = 0): string | null {
+  if (depth > 4) return null
+  if (typeof payload === 'string') return payload.trim() || null
+  if (Array.isArray(payload)) {
+    const parts = payload
+      .map((item) => extractAnswer(item, depth + 1))
+      .filter((item): item is string => Boolean(item))
+    return parts.length ? parts.join('\n\n') : null
+  }
+  if (!isRecord(payload)) return null
+  for (const key of ANSWER_KEYS) {
+    const value = extractAnswer(payload[key], depth + 1)
+    if (value) return value
+  }
+  for (const key of ['data', 'payload', 'result', 'response']) {
+    if (!(key in payload)) continue
+    const value = extractAnswer(payload[key], depth + 1)
+    if (value) return value
+  }
+  return null
+}
+
+function hasOperationPayload(payload: unknown) {
+  if (Array.isArray(payload)) return true
+  if (!isRecord(payload)) return false
+  return (
+    OPERATION_LIST_KEYS.some((key) => key in payload) ||
+    ['type', 'action', 'operation', 'op'].some((key) => key in payload)
+  )
+}
+
+function retryableAssistantError(error: unknown) {
+  return (
+    error instanceof AiError &&
+    ['empty', 'invalid_json', 'invalid_shape'].includes(error.code)
+  )
 }
 
 function boundedHistory(conversation: AiConversation): DeepSeekMessage[] {
@@ -140,6 +212,40 @@ function planPrompt() {
 `.trim()
 }
 
+function fallbackSearchPlan(command: string, directMatches: Entry[]): SearchPlan {
+  const lists = new Set<LibraryList>()
+  if (/动词|動詞|自他/u.test(command)) lists.add('verb')
+  if (/名词|名詞/u.test(command)) lists.add('noun')
+  if (/形容词|形容詞|い形容|な形容/u.test(command)) lists.add('adjective')
+  if (/数词|数詞|量词|量詞/u.test(command)) lists.add('number')
+  if (/文型|句型|语法|語法|搭配/u.test(command)) lists.add('pattern')
+  if (!lists.size) lists.add('other')
+  if (!lists.size || command.includes('全部') || command.includes('所有')) {
+    // Keep the detected category for broad category questions; otherwise search all lists.
+    if (lists.size === 1 && lists.has('other') && !/其他|其他表达/u.test(command)) {
+      for (const list of LIBRARY_LISTS) lists.add(list)
+    }
+  }
+
+  const edit = /添加|增加|补充|修改|改成|删除|删掉|去掉|更新|加上/u.test(command)
+  const answer = /什么|意思|解释|区别|区别|总结|列出|哪些|吗|？|\?/u.test(command)
+  const terms = [
+    ...new Set(
+      directMatches.flatMap((entry) => [entry.headword, ...entry.secondaryForms]),
+    ),
+  ].slice(0, 5)
+  return {
+    mode: edit && answer ? 'both' : edit ? 'edit' : 'answer',
+    lists: [...lists],
+    verbClasses: [],
+    transitivity: [],
+    adjectiveClasses: [],
+    terms,
+    match: 'any',
+    scanAll: directMatches.length === 0 || /所有|全部|哪些|总结/u.test(command),
+  }
+}
+
 async function planSearch(
   apiKey: string,
   command: string,
@@ -157,28 +263,26 @@ async function planSearch(
     ...context.history,
     { role: 'user', content: `${command}${hints}` },
   ]
-  let raw = await requestDeepSeek(apiKey, messages, { json: true, signal })
-  let parsed = searchPlanSchema.safeParse(parseJsonContent(raw))
-  if (!parsed.success) {
-    raw = await requestDeepSeek(
-      apiKey,
-      [
-        ...messages,
-        { role: 'assistant', content: raw.slice(0, 20_000) },
-        {
-          role: 'user',
-          content:
-            '上一次结果不符合检索计划结构。请只返回包含 mode、lists、verbClasses、transitivity、adjectiveClasses、terms、match、scanAll 的严格 JSON，不要解释。',
-        },
-      ],
-      { json: true, signal },
-    )
-    parsed = searchPlanSchema.safeParse(parseJsonContent(raw))
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let raw = ''
+    try {
+      raw = await requestDeepSeek(apiKey, messages, { json: true, signal })
+      const parsed = searchPlanSchema.safeParse(parseJsonContent(raw))
+      if (parsed.success) return parsed.data
+      throw new AiError('AI 无法确定词库检索范围，本地数据未修改', 'invalid_shape')
+    } catch (error) {
+      if (!retryableAssistantError(error)) throw error
+      if (attempt === 1) return fallbackSearchPlan(command, directMatches)
+      if (raw) messages.push({ role: 'assistant', content: raw.slice(0, 20_000) })
+      messages.push({
+        role: 'user',
+        content:
+          '上一次结果不符合检索计划结构。请只返回包含 mode、lists、verbClasses、transitivity、adjectiveClasses、terms、match、scanAll 的严格 JSON，不要解释。',
+      })
+    }
   }
-  if (!parsed.success) {
-    throw new AiError('AI 无法确定词库检索范围，本地数据未修改', 'invalid_shape')
-  }
-  return parsed.data
+  return fallbackSearchPlan(command, directMatches)
 }
 
 function executeSearchPlan(
@@ -219,6 +323,15 @@ function executeSearchPlan(
     })
   } else {
     selected = []
+  }
+
+  if (
+    !selected.length &&
+    !referencedEntries.length &&
+    structured.length &&
+    batchEntries(structured).length <= MAX_BATCHES
+  ) {
+    selected = structured
   }
 
   const merged = new Map<string, Entry>()
@@ -292,32 +405,73 @@ async function askBatch(
 ) {
   const finalAnswer = batchCount === 1
   const data = JSON.stringify(batch.map(compactEntry))
-  const raw = await requestDeepSeek(
-    apiKey,
-    [
-      { role: 'system', content: batchPrompt(mode, finalAnswer) },
-      ...context.history,
-      {
+  const messages: DeepSeekMessage[] = [
+    { role: 'system', content: batchPrompt(mode, finalAnswer) },
+    ...context.history,
+    {
+      role: 'user',
+      content: `用户请求：${command}\n\n本批词条（${batchIndex + 1}/${batchCount}）：\n${data}`,
+    },
+  ]
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let raw = ''
+    try {
+      raw = await requestDeepSeek(apiKey, messages, { json: true, signal })
+      return parseBatchResponse(raw, batch, command, batchIndex, mode)
+    } catch (error) {
+      if (attempt > 0 || !retryableAssistantError(error)) throw error
+      if (raw) {
+        messages.push({ role: 'assistant', content: raw.slice(0, 30_000) })
+      }
+      messages.push({
         role: 'user',
-        content: `用户请求：${command}\n\n本批词条（${batchIndex + 1}/${batchCount}）：\n${data}`,
-      },
-    ],
-    { json: true, signal },
-  )
-  const payload = parseJsonContent(raw)
-  const operations =
-    payload && typeof payload === 'object' && !Array.isArray(payload)
-      ? normalizeGlobalResponse(payload, batch, command)
-      : null
-  const answer =
-    payload && typeof payload === 'object' && !Array.isArray(payload)
-      ? (payload as { answer?: unknown }).answer
-      : undefined
-  if (operations === null || (answer !== undefined && typeof answer !== 'string')) {
+        content:
+          '上一次没有返回可用结果。不要解释或道歉，请直接基于本批词条作答，并只返回 JSON：{"answer":"非空 Markdown 字符串","operations":[]}。需要管理词库时才填写 operations；无需修改时必须明确返回空数组。',
+      })
+    }
+  }
+  throw new AiError('AI 返回的辅助结果格式不正确，本地数据未修改', 'invalid_shape')
+}
+
+function parseBatchResponse(
+  raw: string,
+  batch: Entry[],
+  command: string,
+  batchIndex: number,
+  mode: z.infer<typeof searchPlanSchema>['mode'],
+): BatchAnswer {
+  let payload: unknown
+  try {
+    payload = parseJsonContent(raw)
+  } catch {
+    const plain = raw
+      .trim()
+      .replace(/^```(?:markdown|md)?\s*/iu, '')
+      .replace(/\s*```$/u, '')
+      .trim()
+    if (mode === 'answer' && plain && !/^[{[]/u.test(plain)) {
+      return { answer: plain.slice(0, 100_000), operations: [] }
+    }
     throw new AiError('AI 返回的辅助结果格式不正确，本地数据未修改', 'invalid_shape')
   }
+
+  const answer = extractAnswer(payload) ?? ''
+  let operations: AiGlobalOperation[] = []
+  const normalized = normalizeGlobalResponse(payload, batch, command)
+  if (normalized !== null) {
+    operations = normalized
+  } else {
+    const stringArray = Array.isArray(payload) && payload.every((item) => typeof item === 'string')
+    if (hasOperationPayload(payload) && !stringArray) {
+      throw new AiError('AI 返回的操作格式不正确，本地数据未修改', 'invalid_shape')
+    }
+  }
+  if (!answer && !operations.length) {
+    throw new AiError('AI 没有返回有效答案', 'invalid_shape')
+  }
   validateBatchOperations(operations, batch, batchIndex)
-  return { answer: typeof answer === 'string' ? answer.slice(0, 100_000) : '', operations }
+  return { answer: answer.slice(0, 100_000), operations }
 }
 
 async function combineAnswers(
@@ -326,30 +480,46 @@ async function combineAnswers(
   findings: string[],
   signal?: AbortSignal,
 ) {
-  const raw = await requestDeepSeek(
-    apiKey,
-    [
-      {
-        role: 'system',
-        content: `
+  const messages: DeepSeekMessage[] = [
+    {
+      role: 'system',
+      content: `
 你负责合并多批词库检索结果。只根据给出的分项事实回答用户，不添加未提供的事实，不调用工具。使用自然、清楚的中文 Markdown。只输出 JSON：
 {"answer":"Markdown 文本","operations":[]}
 `.trim(),
-      },
-      {
+    },
+    {
+      role: 'user',
+      content: `用户请求：${command}\n\n各批事实：\n${findings
+        .map((finding, index) => `## 第 ${index + 1} 批\n${finding}`)
+        .join('\n\n')}`,
+    },
+  ]
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let raw = ''
+    try {
+      raw = await requestDeepSeek(apiKey, messages, { json: true, signal })
+      let answer = ''
+      try {
+        answer = extractAnswer(parseJsonContent(raw)) ?? ''
+      } catch {
+        const plain = raw.trim()
+        if (plain && !/^[{[]/u.test(plain)) answer = plain
+      }
+      if (answer.trim()) return answer.trim().slice(0, 100_000)
+      throw new AiError('AI 没有返回有效的汇总回答', 'invalid_shape')
+    } catch (error) {
+      if (attempt > 0 || !retryableAssistantError(error)) throw error
+      if (raw) messages.push({ role: 'assistant', content: raw.slice(0, 30_000) })
+      messages.push({
         role: 'user',
-        content: `用户请求：${command}\n\n各批事实：\n${findings
-          .map((finding, index) => `## 第 ${index + 1} 批\n${finding}`)
-          .join('\n\n')}`,
-      },
-    ],
-    { json: true, signal },
-  )
-  const parsed = assistantResponseSchema.safeParse(parseJsonContent(raw))
-  if (!parsed.success || parsed.data.operations.length) {
-    throw new AiError('AI 返回的汇总结果格式不正确，本地数据未修改', 'invalid_shape')
+        content:
+          '上一次没有给出有效答案。不要提及格式限制，直接把已有事实合并成清楚的中文 Markdown，并返回 {"answer":"非空字符串","operations":[]}。',
+      })
+    }
   }
-  return parsed.data.answer
+  throw new AiError('AI 返回的汇总结果格式不正确，本地数据未修改', 'invalid_shape')
 }
 
 export async function runAiAssistant(
@@ -406,18 +576,13 @@ export async function runAiAssistant(
   }
 
   if (plan.mode !== 'edit' && batches.length > 1) {
-    if (plan.mode === 'answer' && operations.length) {
-      throw new AiError('AI 在问答中返回了修改操作，本地数据未修改', 'invalid_shape')
-    }
-    const answer = await combineAnswers(
-      apiKey,
-      trimmed,
-      responses.map((response) => response.answer).filter(Boolean),
-      options.signal,
-    )
+    const findings = responses.map((response) => response.answer).filter(Boolean)
+    const answer = findings.length
+      ? await combineAnswers(apiKey, trimmed, findings, options.signal)
+      : ''
     return {
       answer,
-      operations: plan.mode === 'both' ? operations : [],
+      operations,
       referencedEntryIds: [
         ...new Set([
           ...operations

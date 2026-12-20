@@ -269,42 +269,44 @@ export function AiAssistantView({
 
   return (
     <section className="view ai-view assistant-view" aria-labelledby="ai-heading">
-      <header className="view-heading assistant-heading">
-        <h1 id="ai-heading">AI 辅助</h1>
-        <button
-          type="button"
-          className="ghost-button compact new-chat-button"
-          disabled={busy}
-          onClick={() => {
-            if (conversation.messages.length) setNewChatOpen(true)
-            else void startNewConversation(false)
-          }}
-        >
-          <PlusIcon />
-          新会话
-        </button>
-      </header>
+      <div className="assistant-pinned">
+        <header className="view-heading assistant-heading">
+          <h1 id="ai-heading">AI 辅助</h1>
+          <button
+            type="button"
+            className="ghost-button compact new-chat-button"
+            disabled={busy}
+            onClick={() => {
+              if (conversation.messages.length) setNewChatOpen(true)
+              else void startNewConversation(false)
+            }}
+          >
+            <PlusIcon />
+            新会话
+          </button>
+        </header>
 
-      {hasKey && (
-        <section
-          className={`balance-strip ${
-            balance.balance && !balance.balance.isAvailable ? 'is-warning' : ''
-          }`.trim()}
-          aria-label="DeepSeek API 余额"
-        >
-          <div>
-            <span>DeepSeek API 余额</span>
-            <strong>{formatBalance(balance)}</strong>
-          </div>
-          {(balance.error || balance.balance) && (
-            <small>
-              {balance.error
-                ? balance.error
-                : `${formatTime(balance.balance!.updatedAt)} 更新`}
-            </small>
-          )}
-        </section>
-      )}
+        {hasKey && (
+          <section
+            className={`balance-strip ${
+              balance.balance && !balance.balance.isAvailable ? 'is-warning' : ''
+            }`.trim()}
+            aria-label="DeepSeek API 余额"
+          >
+            <div>
+              <span>DeepSeek API 余额</span>
+              <strong>{formatBalance(balance)}</strong>
+            </div>
+            {(balance.error || balance.balance) && (
+              <small>
+                {balance.error
+                  ? balance.error
+                  : `${formatTime(balance.balance!.updatedAt)} 更新`}
+              </small>
+            )}
+          </section>
+        )}
+      </div>
 
       <div className="assistant-thread" aria-live="polite">
         {conversation.messages.map((message) => (

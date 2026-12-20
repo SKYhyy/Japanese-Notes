@@ -414,6 +414,10 @@ await page.getByRole('button', { name: '复习', exact: true }).click()
 await page.getByRole('heading', { name: '复习' }).waitFor()
 const flashcard = page.locator('.flashcard')
 await flashcard.waitFor()
+const scopeStats = await page.locator('.review-stats dd').allTextContents()
+if (JSON.stringify(scopeStats) !== JSON.stringify(['2259', '2259', '0', '0'])) {
+  throw new Error(`Initial review scope stats are incorrect: ${JSON.stringify(scopeStats)}`)
+}
 const flashcardCategory = await flashcard.locator('.flashcard-list-label').innerText()
 if (!['動詞', '名詞', '形容詞', '数詞', '他', '文型'].includes(flashcardCategory)) {
   throw new Error(`Unexpected flashcard category: ${flashcardCategory}`)
@@ -446,6 +450,9 @@ for (let step = 1; step <= 5; step += 1) {
 }
 await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 await page.waitForTimeout(260)
+await page.waitForFunction(
+  () => document.querySelectorAll('.review-stats dd')[1]?.textContent === '2258',
+)
 await page.getByRole('button', { name: '复习范围' }).click()
 const reviewDialog = page.getByRole('dialog', { name: '复习范围' })
 const directionOption = reviewDialog.locator('.direction-switch label').filter({ hasText: '日 → 中' })
@@ -637,6 +644,29 @@ await page.getByRole('button', { name: 'AI 辅助' }).click()
 await page.getByLabel('输入问题或词库指令').fill('给明るい添加清晰的中文释义')
 await page.getByRole('button', { name: '发送' }).click()
 await page.locator('.assistant-draft').waitFor()
+await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+await page.waitForTimeout(80)
+const pinnedState = await page.evaluate(() => {
+  const pinned = document.querySelector('.assistant-pinned')
+  const rect = pinned?.getBoundingClientRect()
+  return {
+    scrollY: window.scrollY,
+    top: rect?.top,
+    position: pinned ? getComputedStyle(pinned).position : '',
+    balanceVisible: Boolean(
+      document.querySelector('.assistant-pinned .balance-strip')?.getBoundingClientRect().height,
+    ),
+  }
+})
+if (
+  pinnedState.position !== 'sticky' ||
+  !pinnedState.balanceVisible ||
+  pinnedState.scrollY < 20 ||
+  (pinnedState.top ?? -1) < 60 ||
+  (pinnedState.top ?? 999) > 72
+) {
+  throw new Error(`AI title and balance were not pinned: ${JSON.stringify(pinnedState)}`)
+}
 await page.locator('.assistant-message.is-assistant').last().click({ button: 'right' })
 const copiedAssistant = await page.evaluate(() => navigator.clipboard.readText())
 if (!copiedAssistant.includes('修改草案')) {

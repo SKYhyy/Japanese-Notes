@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -17,6 +18,7 @@ import {
 } from '../domain'
 import {
   chooseReviewEntry,
+  getReviewScopeStats,
   initialReviewSchedule,
   recordReview,
   resetReviewQuota,
@@ -59,6 +61,7 @@ export function ReviewView({
   const [error, setError] = useState('')
   const scheduleRef = useRef(initialReviewSchedule())
   const dragRef = useRef<Drag | null>(null)
+  const stats = useMemo(() => getReviewScopeStats(entries, scope), [entries, scope])
 
   const takeCard = (
     sourceEntries: Entry[],
@@ -213,6 +216,25 @@ export function ReviewView({
           <SlidersIcon />
         </button>
       </header>
+
+      <dl className="review-stats" aria-label="当前复习范围统计">
+        <div>
+          <dt>全部</dt>
+          <dd>{stats.total}</dd>
+        </div>
+        <div>
+          <dt>新词</dt>
+          <dd>{stats.new}</dd>
+        </div>
+        <div>
+          <dt>不熟</dt>
+          <dd>{stats.unfamiliar}</dd>
+        </div>
+        <div>
+          <dt>不太熟</dt>
+          <dd>{stats.somewhat}</dd>
+        </div>
+      </dl>
 
       {error && <p className="form-error" role="alert">{error}</p>}
 

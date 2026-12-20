@@ -17,6 +17,13 @@ export type ReviewChoice = {
   state: ReviewScheduleState
 }
 
+export type ReviewScopeStats = {
+  total: number
+  new: number
+  unfamiliar: number
+  somewhat: number
+}
+
 export function initialReviewSchedule(): ReviewScheduleState {
   return { recentIds: [], newQuotaArmed: true }
 }
@@ -40,6 +47,26 @@ export function reviewCandidates(entries: Entry[], scope: ReviewScope) {
   return entries.filter(
     (entry) => lists.has(entryList(entry)) && buckets.has(reviewBucket(entry)),
   )
+}
+
+export function getReviewScopeStats(
+  entries: Entry[],
+  scope: ReviewScope,
+): ReviewScopeStats {
+  const candidates = reviewCandidates(entries, scope)
+  const stats: ReviewScopeStats = {
+    total: candidates.length,
+    new: 0,
+    unfamiliar: 0,
+    somewhat: 0,
+  }
+  for (const entry of candidates) {
+    const bucket = reviewBucket(entry)
+    if (bucket === 'new') stats.new += 1
+    else if (bucket === 'unfamiliar') stats.unfamiliar += 1
+    else if (bucket === 'somewhat') stats.somewhat += 1
+  }
+  return stats
 }
 
 export function reviewWeight(entry: Entry, now: number) {
