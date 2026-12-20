@@ -1902,6 +1902,35 @@ dialog.modal.full-modal {
   gap: 8px;
 }
 
+.tuning-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.tuning-field {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.tuning-field span {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.tuning-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
 .assistant-view {
   min-height: calc(100dvh - 190px);
 }

@@ -13,6 +13,7 @@ import {
   LIST_META,
   REVIEW_BUCKETS,
   type Entry,
+  type ReviewHistory,
   type ReviewDirection,
   type ReviewScope,
 } from '../domain'
@@ -32,8 +33,9 @@ import { Modal } from './Modal'
 type ReviewViewProps = {
   entries: Entry[]
   scope: ReviewScope
+  history: ReviewHistory
   onScopeChange: (scope: ReviewScope) => Promise<void>
-  onReview: (entry: Entry) => Promise<void>
+  onReview: (entry: Entry, history: ReviewHistory) => Promise<void>
 }
 
 const SWIPE_THRESHOLD = 86
@@ -49,6 +51,7 @@ type Drag = {
 export function ReviewView({
   entries,
   scope,
+  history,
   onScopeChange,
   onReview,
 }: ReviewViewProps) {
@@ -67,8 +70,9 @@ export function ReviewView({
     sourceEntries: Entry[],
     nextScope: ReviewScope,
     schedule = scheduleRef.current,
+    nextHistory = history,
   ) => {
-    const next = chooseReviewEntry(sourceEntries, nextScope, schedule, Date.now())
+    const next = chooseReviewEntry(sourceEntries, nextScope, schedule, nextHistory)
     if (!next) {
       setCard(null)
       return
@@ -102,7 +106,8 @@ export function ReviewView({
       updatedAt: new Date().toISOString(),
     }
     const updatedEntries = entries.map((entry) => (entry.id === updated.id ? updated : entry))
-    const answeredSchedule = recordReview(scheduleRef.current, updated.id)
+    const answeredSchedule = scheduleRef.current
+    const nextHistory = recordReview(history, updated.id)
     const reducedMotion =
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -113,11 +118,11 @@ export function ReviewView({
     dragRef.current = null
     setExiting(direction)
     try {
-      await onReview(updated)
+      await onReview(updated, nextHistory)
       if (!reducedMotion) {
         await new Promise((resolve) => window.setTimeout(resolve, 170))
       }
-      takeCard(updatedEntries, scope, answeredSchedule)
+      takeCard(updatedEntries, scope, answeredSchedule, nextHistory)
     } catch (reviewError) {
       setExiting(null)
       setError(errorMessage(reviewError, '复习状态保存失败'))
@@ -273,7 +278,7 @@ export function ReviewView({
       </div>
 
       <Modal open={settingsOpen} title="复习范围" onClose={() => setSettingsOpen(false)}>
-        <ReviewScopeForm scope={scope} onChange={changeScope} />
+        {settingsOpen && <ReviewScopeForm scope={scope} onChange={changeScope} />}
       </Modal>
     </section>
   )
@@ -337,38 +342,127 @@ function ReviewScopeForm({
   scope: ReviewScope
   onChange: (scope: ReviewScope) => Promise<void>
 }) {
-  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [tuningError, setTuningError] = useState('')
+  const [weightDraft, setWeightDraft] = useState(
+    scope.tuning.weights.map((value) => String(value)),
+  )
+  const [intervalDraft, setIntervalDraft] = useState([
+    String(scope.tuning.cooldown),
+    String(scope.tuning.earlyGaps[0]),
+    String(scope.tuning.earlyGaps[1]),
+  ])
+  const scopeRef = useRef(scope)
+  const updateQueueRef = useRef<Promise<unknown>>(Promise.resolve())
 
-  const update = async (next: ReviewScope) => {
-    setSaving(true)
+  useEffect(() => {
+    scopeRef.current = scope
+    setWeightDraft(scope.tuning.weights.map((value) => String(value)))
+    setIntervalDraft([
+      String(scope.tuning.cooldown),
+      String(scope.tuning.earlyGaps[0]),
+      String(scope.tuning.earlyGaps[1]),
+    ])
+  }, [scope.tuning])
+
+  useEffect(() => {
+    scopeRef.current = scope
+  }, [scope])
+
+  const update = (
+    next: ReviewScope | ((current: ReviewScope) => ReviewScope),
+  ) => {
+    const resolved = typeof next === 'function' ? next(scopeRef.current) : next
+    scopeRef.current = resolved
     setError('')
-    try {
-      await onChange(next)
-    } catch (changeError) {
+    const operation = updateQueueRef.current.then(() => onChange(resolved))
+    updateQueueRef.current = operation.catch(() => undefined)
+    return operation.catch((changeError) => {
       setError(errorMessage(changeError, '复习范围保存失败'))
-    } finally {
-      setSaving(false)
-    }
+    })
   }
 
   const toggleList = (list: (typeof LIBRARY_LISTS)[number]) => {
-    const lists = scope.lists.includes(list)
-      ? scope.lists.filter((item) => item !== list)
-      : [...scope.lists, list]
-    void update({ ...scope, lists })
+    void update((current) => ({
+      ...current,
+      lists: current.lists.includes(list)
+        ? current.lists.filter((item) => item !== list)
+        : [...current.lists, list],
+    }))
   }
 
   const toggleBucket = (bucket: (typeof REVIEW_BUCKETS)[number]) => {
-    const buckets = scope.buckets.includes(bucket)
-      ? scope.buckets.filter((item) => item !== bucket)
-      : [...scope.buckets, bucket]
-    void update({ ...scope, buckets })
+    void update((current) => ({
+      ...current,
+      buckets: current.buckets.includes(bucket)
+        ? current.buckets.filter((item) => item !== bucket)
+        : [...current.buckets, bucket],
+    }))
+  }
+
+  const commitWeights = () => {
+    const weights = weightDraft.map(Number)
+    if (weights.some((value) => !Number.isInteger(value) || value < 0)) {
+      setTuningError('比例必须是非负整数')
+      return
+    }
+    if (weights.every((value) => value === 0)) {
+      setTuningError('比例不能全部为 0')
+      return
+    }
+    setTuningError('')
+    void update((current) => ({
+      ...current,
+      tuning: {
+        ...current.tuning,
+        weights: weights as [number, number, number],
+      },
+    }))
+  }
+
+  const commitIntervals = () => {
+    const [cooldown, unfamiliarGap, somewhatGap] = intervalDraft.map(Number)
+    if (!Number.isInteger(cooldown) || cooldown < 1) {
+      setTuningError('冷却张数必须是正整数')
+      return
+    }
+    if (cooldown > 500) {
+      setTuningError('冷却张数不能超过 500')
+      return
+    }
+    if (
+      !Number.isInteger(unfamiliarGap) ||
+      !Number.isInteger(somewhatGap) ||
+      unfamiliarGap < 0 ||
+      somewhatGap < 0
+    ) {
+      setTuningError('提前间隔必须是非负整数')
+      return
+    }
+    if (weightDraft.map(Number).every((value) => value === 0)) {
+      setTuningError('请先设置至少一个非零比例')
+      return
+    }
+    const maxGap = cooldown - 1
+    const earlyGaps = [
+      Math.min(unfamiliarGap, maxGap),
+      Math.min(somewhatGap, maxGap),
+    ] as [number, number]
+    setIntervalDraft([String(cooldown), String(earlyGaps[0]), String(earlyGaps[1])])
+    setTuningError('')
+    void update((current) => ({
+      ...current,
+      tuning: {
+        ...current.tuning,
+        cooldown,
+        earlyGaps,
+      },
+    }))
   }
 
   return (
     <div className="review-scope-form">
-      <fieldset disabled={saving}>
+      <fieldset>
         <legend>列表</legend>
         <div className="scope-grid">
           {LIBRARY_LISTS.map((list) => (
@@ -383,7 +477,7 @@ function ReviewScopeForm({
           ))}
         </div>
       </fieldset>
-      <fieldset disabled={saving}>
+      <fieldset>
         <legend>状态</legend>
         <div className="scope-grid is-four">
           {REVIEW_BUCKETS.map((bucket) => (
@@ -398,7 +492,7 @@ function ReviewScopeForm({
           ))}
         </div>
       </fieldset>
-      <fieldset disabled={saving}>
+      <fieldset>
         <legend>方向</legend>
         <div className="direction-switch">
           {(
@@ -412,13 +506,73 @@ function ReviewScopeForm({
                 type="radio"
                 name="review-direction"
                 checked={scope.direction === direction}
-                onChange={() => void update({ ...scope, direction })}
+                onChange={() =>
+                  void update((current) => ({ ...current, direction }))
+                }
               />
               <span>{label}</span>
             </label>
           ))}
         </div>
       </fieldset>
+      <fieldset>
+        <legend>比例</legend>
+        <div className="tuning-row">
+          {(['不熟', '不太熟', '熟悉'] as const).map((label, index) => (
+            <label key={label} className="tuning-field">
+              <span>{label}</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min="0"
+                step="1"
+                value={weightDraft[index] ?? ''}
+                onChange={(event) =>
+                  setWeightDraft((current) =>
+                    current.map((value, itemIndex) =>
+                      itemIndex === index ? event.target.value : value,
+                    ),
+                  )
+                }
+                onBlur={() => window.setTimeout(commitWeights, 0)}
+              />
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>间隔</legend>
+        <div className="tuning-row">
+          {(['冷却', '不熟', '不太熟'] as const).map((label, index) => (
+            <label key={label} className="tuning-field">
+              <span>{label}</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={index === 0 ? '1' : '0'}
+                max={index === 0 ? '500' : undefined}
+                step="1"
+                value={intervalDraft[index] ?? ''}
+                onChange={(event) => {
+                  const value = event.target.value
+                  setIntervalDraft((current) =>
+                    current.map((item, itemIndex) =>
+                      itemIndex === index ? value : item,
+                    ),
+                  )
+                  if (index === 0 && Number(value) > 500) {
+                    setTuningError('冷却张数不能超过 500')
+                  } else if (tuningError === '冷却张数不能超过 500') {
+                    setTuningError('')
+                  }
+                }}
+                onBlur={() => window.setTimeout(commitIntervals, 0)}
+              />
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {tuningError && <p className="form-error" role="alert">{tuningError}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
     </div>
   )

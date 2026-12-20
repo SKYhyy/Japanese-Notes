@@ -2,14 +2,18 @@ import {
   BACKUP_FORMAT,
   BACKUP_VERSION,
   DEFAULT_REVIEW_SCOPE,
+  backupV3Schema,
   backupV1Schema,
   backupV2Schema,
+  deriveReviewHistory,
   migrateStoredEntry,
+  migrateReviewScope,
   normalizeEntry,
   nowIso,
   type AiConversation,
   type BackupData,
   type Entry,
+  type ReviewHistory,
   type ReviewScope,
   type WaitingItem,
 } from './domain'
@@ -19,8 +23,9 @@ export function createBackup(
   waitingItems: WaitingItem[],
   reviewScope: ReviewScope = { ...DEFAULT_REVIEW_SCOPE },
   aiConversation: AiConversation = { messages: [] },
+  reviewHistory: ReviewHistory = [],
 ): BackupData {
-  return backupV2Schema.parse({
+  return backupV3Schema.parse({
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt: nowIso(),
@@ -28,6 +33,7 @@ export function createBackup(
     waitingItems,
     reviewScope,
     aiConversation,
+    reviewHistory,
   })
 }
 
@@ -46,17 +52,31 @@ export function parseBackup(text: string) {
   if (version === 1) {
     const parsed = backupV1Schema.safeParse(raw)
     if (!parsed.success) throw new Error('备份文件格式或版本不受支持')
-    return backupV2Schema.parse({
+    const entries = parsed.data.entries.map(migrateStoredEntry)
+    return backupV3Schema.parse({
       format: BACKUP_FORMAT,
       version: BACKUP_VERSION,
       exportedAt: parsed.data.exportedAt,
-      entries: parsed.data.entries.map(migrateStoredEntry),
+      entries,
       waitingItems: parsed.data.waitingItems,
       reviewScope: { ...DEFAULT_REVIEW_SCOPE },
       aiConversation: { messages: [] },
+      reviewHistory: deriveReviewHistory(entries),
     })
   }
-  const parsed = backupV2Schema.safeParse(raw)
+  if (version === 2) {
+    const parsed = backupV2Schema.safeParse(raw)
+    if (!parsed.success) throw new Error('备份文件格式或版本不受支持')
+    const entries = parsed.data.entries.map(normalizeEntry)
+    return backupV3Schema.parse({
+      ...parsed.data,
+      version: BACKUP_VERSION,
+      entries,
+      reviewScope: migrateReviewScope(parsed.data.reviewScope),
+      reviewHistory: deriveReviewHistory(entries),
+    })
+  }
+  const parsed = backupV3Schema.safeParse(raw)
   if (!parsed.success) throw new Error('备份文件格式或版本不受支持')
   return {
     ...parsed.data,

@@ -13,6 +13,7 @@ import {
   type AiConversation,
   type BackupData,
   type Entry,
+  type ReviewHistory,
   type ReviewScope,
   type WaitingItem,
 } from '../domain'
@@ -26,6 +27,7 @@ type SettingsDialogProps = {
   waitingItems: WaitingItem[]
   reviewScope: ReviewScope
   aiConversation: AiConversation
+  reviewHistory: ReviewHistory
   onClose: () => void
   onKeyChanged: () => void
   onRestored: () => Promise<void>
@@ -37,6 +39,7 @@ export function SettingsDialog({
   waitingItems,
   reviewScope,
   aiConversation,
+  reviewHistory,
   onClose,
   onKeyChanged,
   onRestored,
@@ -76,7 +79,9 @@ export function SettingsDialog({
     setBackupError('')
     setBackupNotice('')
     try {
-      downloadBackup(createBackup(entries, waitingItems, reviewScope, aiConversation))
+      downloadBackup(
+        createBackup(entries, waitingItems, reviewScope, aiConversation, reviewHistory),
+      )
       setBackupNotice(`已导出 ${backupFilename()}。API Key 不包含在备份中。`)
     } catch (error) {
       setBackupError(errorMessage(error, '导出失败，请重试'))
@@ -108,6 +113,7 @@ export function SettingsDialog({
         pendingBackup.waitingItems,
         pendingBackup.reviewScope,
         pendingBackup.aiConversation,
+        pendingBackup.reviewHistory,
       )
       await onRestored()
       setPendingBackup(null)

@@ -455,14 +455,35 @@ await page.waitForFunction(
 )
 await page.getByRole('button', { name: '复习范围' }).click()
 const reviewDialog = page.getByRole('dialog', { name: '复习范围' })
+const ratioInputs = reviewDialog.locator('.tuning-row').nth(0).locator('input')
+const intervalInputs = reviewDialog.locator('.tuning-row').nth(1).locator('input')
+if (
+  JSON.stringify(await ratioInputs.evaluateAll((inputs) => inputs.map((input) => input.value))) !==
+    JSON.stringify(['50', '20', '1']) ||
+  JSON.stringify(
+    await intervalInputs.evaluateAll((inputs) => inputs.map((input) => input.value)),
+  ) !== JSON.stringify(['200', '10', '20'])
+) {
+  throw new Error('Default review tuning values are incorrect')
+}
+await intervalInputs.nth(0).fill('501')
+await reviewDialog.getByText('冷却张数不能超过 500').waitFor()
+await intervalInputs.nth(0).fill('200')
+await reviewDialog.getByText('冷却张数不能超过 500').waitFor({ state: 'detached' })
 const directionOption = reviewDialog.locator('.direction-switch label').filter({ hasText: '日 → 中' })
 await directionOption.click()
-await page.waitForFunction(
-  () =>
-    [...document.querySelectorAll('.direction-switch label')].some(
-      (label) => label.textContent?.includes('日 → 中') && label.querySelector('input')?.checked,
-    ),
-)
+await page.waitForTimeout(250)
+if (!(await directionOption.locator('input').isChecked())) {
+  const diagnostic = await reviewDialog.evaluate((dialog) => ({
+    inputs: [...dialog.querySelectorAll('.direction-switch input')].map((input) => ({
+      checked: input.checked,
+      disabled: input.disabled,
+    })),
+    errors: [...dialog.querySelectorAll('.form-error')].map((node) => node.textContent),
+    tuning: [...dialog.querySelectorAll('.tuning-row input')].map((input) => input.value),
+  }))
+  throw new Error(`Review direction change was not saved: ${JSON.stringify(diagnostic)}`)
+}
 const familiarOption = reviewDialog.locator('.scope-option').filter({ hasText: /^熟悉$/ })
 await familiarOption.click()
 await page.waitForFunction(

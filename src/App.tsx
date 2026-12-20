@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   getAiConversation,
+  getReviewHistory,
   getReviewScope,
   listEntries,
   listWaitingItems,
@@ -10,6 +11,7 @@ import {
   putReviewScope,
   removeEntry,
   reorderEntries,
+  saveReviewResult,
   seedVocabularyIfNeeded,
 } from './db'
 import {
@@ -21,6 +23,7 @@ import {
   type Entry,
   type EntryDraft,
   type LibraryList,
+  type ReviewHistory,
   type ReviewLevel,
   type ReviewScope,
   type WaitingItem,
@@ -79,6 +82,7 @@ export default function App() {
     buckets: [...DEFAULT_REVIEW_SCOPE.buckets],
   })
   const [aiConversation, setAiConversation] = useState<AiConversation>({ messages: [] })
+  const [reviewHistory, setReviewHistory] = useState<ReviewHistory>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [tab, setTab] = useState<Tab>('library')
@@ -97,16 +101,19 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [nextEntries, nextWaiting, nextScope, nextConversation] = await Promise.all([
+      const [nextEntries, nextWaiting, nextScope, nextConversation, nextHistory] =
+        await Promise.all([
         listEntries(),
         listWaitingItems(),
         getReviewScope(),
         getAiConversation(),
+        getReviewHistory(),
       ])
       setEntries(nextEntries)
       setWaitingItems(nextWaiting)
       setReviewScope(nextScope)
       setAiConversation(nextConversation)
+      setReviewHistory(nextHistory)
       setLoadError('')
     } catch (error) {
       setLoadError(errorMessage(error, '读取本地数据失败'))
@@ -123,15 +130,17 @@ export default function App() {
         listWaitingItems(),
         getReviewScope(),
         getAiConversation(),
+        getReviewHistory(),
       ])
     }
     load()
-      .then(([nextEntries, nextWaiting, nextScope, nextConversation]) => {
+      .then(([nextEntries, nextWaiting, nextScope, nextConversation, nextHistory]) => {
         if (!active) return
         setEntries(nextEntries)
         setWaitingItems(nextWaiting)
         setReviewScope(nextScope)
         setAiConversation(nextConversation)
+        setReviewHistory(nextHistory)
       })
       .catch((error) => {
         if (active) setLoadError(errorMessage(error, '读取本地数据失败'))
@@ -211,8 +220,8 @@ export default function App() {
     await refresh()
   }
 
-  const handleReviewCard = async (entry: Entry) => {
-    await putEntry(entry)
+  const handleReviewCard = async (entry: Entry, history: ReviewHistory) => {
+    await saveReviewResult(entry, history)
     await refresh()
   }
 
@@ -326,6 +335,7 @@ export default function App() {
               <ReviewView
                 entries={entries}
                 scope={reviewScope}
+                history={reviewHistory}
                 onScopeChange={handleReviewScopeChange}
                 onReview={handleReviewCard}
               />
@@ -416,6 +426,7 @@ export default function App() {
         waitingItems={waitingItems}
         reviewScope={reviewScope}
         aiConversation={aiConversation}
+        reviewHistory={reviewHistory}
         onClose={() => setSettingsOpen(false)}
         onKeyChanged={() => setApiKey(getApiKey())}
         onRestored={async () => {

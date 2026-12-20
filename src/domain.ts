@@ -63,6 +63,45 @@ export const DEFAULT_REVIEW_STATE: ReviewState = {
   lastReviewedAt: null,
 }
 
+const reviewWeight = z.number().int().nonnegative()
+
+export const reviewTuningSchema = z
+  .object({
+    weights: z.tuple([reviewWeight, reviewWeight, reviewWeight]),
+    cooldown: z.number().int().min(1).max(500, '冷却张数不能超过 500'),
+    earlyGaps: z.tuple([
+      z.number().int().nonnegative(),
+      z.number().int().nonnegative(),
+    ]),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.weights.every((weight) => weight === 0)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['weights'],
+        message: '比例不能全部为 0',
+      })
+    }
+    value.earlyGaps.forEach((gap, index) => {
+      if (gap >= value.cooldown) {
+        context.addIssue({
+          code: 'custom',
+          path: ['earlyGaps', index],
+          message: '提前间隔必须小于冷却张数',
+        })
+      }
+    })
+  })
+
+export type ReviewTuning = z.infer<typeof reviewTuningSchema>
+
+export const DEFAULT_REVIEW_TUNING: ReviewTuning = {
+  weights: [50, 20, 1],
+  cooldown: 200,
+  earlyGaps: [10, 20],
+}
+
 const entryMeta = {
   id: z.string().min(1),
   createdAt: timestamp,
@@ -186,11 +225,17 @@ export const waitingItemSchema = z
 export type ChatMessage = z.infer<typeof chatMessageSchema>
 export type WaitingItem = z.infer<typeof waitingItemSchema>
 
-export const reviewScopeSchema = z
+export const reviewScopeV2Schema = z
   .object({
     lists: z.array(z.enum(LIBRARY_LISTS)),
     buckets: z.array(z.enum(REVIEW_BUCKETS)),
     direction: z.enum(REVIEW_DIRECTIONS),
+  })
+  .strict()
+
+export const reviewScopeSchema = reviewScopeV2Schema
+  .extend({
+    tuning: reviewTuningSchema,
   })
   .strict()
 
@@ -200,7 +245,16 @@ export const DEFAULT_REVIEW_SCOPE: ReviewScope = {
   lists: [...LIBRARY_LISTS],
   buckets: [...REVIEW_BUCKETS],
   direction: 'zh-ja',
+  tuning: {
+    weights: [...DEFAULT_REVIEW_TUNING.weights],
+    cooldown: DEFAULT_REVIEW_TUNING.cooldown,
+    earlyGaps: [...DEFAULT_REVIEW_TUNING.earlyGaps],
+  },
 }
+
+export const reviewHistorySchema = z.array(z.string().min(1)).max(500)
+
+export type ReviewHistory = z.infer<typeof reviewHistorySchema>
 
 export const aiMessageSchema = chatMessageSchema
   .extend({
@@ -218,9 +272,9 @@ export type AiMessage = z.infer<typeof aiMessageSchema>
 export type AiConversation = z.infer<typeof aiConversationSchema>
 
 export const BACKUP_FORMAT = 'japanese-notes-backup'
-export const BACKUP_VERSION = 2
+export const BACKUP_VERSION = 3
 
-export const backupV2Schema = z
+export const backupV3Schema = z
   .object({
     format: z.literal(BACKUP_FORMAT),
     version: z.literal(BACKUP_VERSION),
@@ -229,10 +283,23 @@ export const backupV2Schema = z
     waitingItems: z.array(waitingItemSchema),
     reviewScope: reviewScopeSchema,
     aiConversation: aiConversationSchema,
+    reviewHistory: reviewHistorySchema,
   })
   .strict()
 
-export type BackupData = z.infer<typeof backupV2Schema>
+export type BackupData = z.infer<typeof backupV3Schema>
+
+export const backupV2Schema = z
+  .object({
+    format: z.literal(BACKUP_FORMAT),
+    version: z.literal(2),
+    exportedAt: timestamp,
+    entries: z.array(entrySchema),
+    waitingItems: z.array(waitingItemSchema),
+    reviewScope: reviewScopeV2Schema,
+    aiConversation: aiConversationSchema,
+  })
+  .strict()
 
 export const backupV1Schema = z
   .object({
@@ -409,6 +476,39 @@ export function migrateStoredEntry(value: unknown): Entry {
       },
     }),
   )
+}
+
+export function migrateReviewScope(value: unknown): ReviewScope {
+  const current = reviewScopeSchema.safeParse(value)
+  if (current.success) return current.data
+  const legacy = reviewScopeV2Schema.safeParse(value)
+  if (!legacy.success) {
+    return {
+      ...DEFAULT_REVIEW_SCOPE,
+      lists: [...DEFAULT_REVIEW_SCOPE.lists],
+      buckets: [...DEFAULT_REVIEW_SCOPE.buckets],
+      tuning: {
+        weights: [...DEFAULT_REVIEW_TUNING.weights],
+        cooldown: DEFAULT_REVIEW_TUNING.cooldown,
+        earlyGaps: [...DEFAULT_REVIEW_TUNING.earlyGaps],
+      },
+    }
+  }
+  return reviewScopeSchema.parse({
+    ...legacy.data,
+    tuning: DEFAULT_REVIEW_TUNING,
+  })
+}
+
+export function deriveReviewHistory(entries: Entry[]): ReviewHistory {
+  return entries
+    .filter((entry) => entry.review.lastReviewedAt !== null)
+    .sort((a, b) =>
+      (b.review.lastReviewedAt ?? '').localeCompare(a.review.lastReviewedAt ?? ''),
+    )
+    .slice(0, 500)
+    .reverse()
+    .map((entry) => entry.id)
 }
 
 export function splitSecondaryForms(value: string) {

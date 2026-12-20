@@ -5,7 +5,11 @@ import {
   parseBackup,
   serializeBackup,
 } from './backup'
-import { BACKUP_FORMAT, BACKUP_VERSION } from './domain'
+import {
+  BACKUP_FORMAT,
+  BACKUP_VERSION,
+  DEFAULT_REVIEW_TUNING,
+} from './domain'
 import { saveApiKey } from './settings'
 import { makeEntry, makeWaitingItem, patternDraft } from './test/fixtures'
 
@@ -30,7 +34,12 @@ describe('local JSON backup', () => {
     const backup = createBackup(
       [entry],
       [waiting],
-      { lists: ['pattern'], buckets: ['unfamiliar'], direction: 'ja-zh' },
+      {
+        lists: ['pattern'],
+        buckets: ['unfamiliar'],
+        direction: 'ja-zh',
+        tuning: DEFAULT_REVIEW_TUNING,
+      },
       {
         messages: [
           {
@@ -41,6 +50,7 @@ describe('local JSON backup', () => {
           },
         ],
       },
+      ['pattern'],
     )
     const serialized = serializeBackup(backup)
 
@@ -51,6 +61,7 @@ describe('local JSON backup', () => {
     expect(backup.entries[0]?.review.level).toBe(0)
     expect(backup.reviewScope.direction).toBe('ja-zh')
     expect(backup.aiConversation.messages).toHaveLength(1)
+    expect(backup.reviewHistory).toEqual(['pattern'])
   })
 
   it('rejects malformed or unsupported files', () => {
@@ -83,7 +94,38 @@ describe('local JSON backup', () => {
     expect(parsed.version).toBe(BACKUP_VERSION)
     expect(parsed.entries[0]?.review).toEqual({ level: 0, lastReviewedAt: null })
     expect(parsed.reviewScope.direction).toBe('zh-ja')
+    expect(parsed.reviewScope.tuning).toEqual(DEFAULT_REVIEW_TUNING)
     expect(parsed.aiConversation.messages).toEqual([])
+    expect(parsed.reviewHistory).toEqual([])
+  })
+
+  it('imports a second-version backup with default tuning and derived history', () => {
+    const entry = {
+      ...makeEntry(patternDraft, 'legacy-v2'),
+      review: { level: 1 as const, lastReviewedAt: '2026-12-20T00:00:00.000Z' },
+    }
+    const parsed = parseBackup(
+      JSON.stringify({
+        format: BACKUP_FORMAT,
+        version: 2,
+        exportedAt: '2026-12-20T00:00:00.000Z',
+        entries: [entry],
+        waitingItems: [],
+        reviewScope: {
+          lists: ['pattern'],
+          buckets: ['somewhat'],
+          direction: 'ja-zh',
+        },
+        aiConversation: { messages: [] },
+      }),
+    )
+    expect(parsed.version).toBe(3)
+    expect(parsed.reviewScope).toMatchObject({
+      lists: ['pattern'],
+      direction: 'ja-zh',
+      tuning: { weights: [50, 20, 1], cooldown: 200, earlyGaps: [10, 20] },
+    })
+    expect(parsed.reviewHistory).toEqual(['legacy-v2'])
   })
 
   it('uses a date-stamped filename', () => {

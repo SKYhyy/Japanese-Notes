@@ -9,9 +9,11 @@ import {
   entryToDraft,
   LIBRARY_LISTS,
   migrateStoredEntry,
+  migrateReviewScope,
   newId,
   normalizeEntry,
   nowIso,
+  reviewHistorySchema,
   reviewScopeSchema,
   sortEntries,
   sortWaitingItems,
@@ -19,6 +21,7 @@ import {
   type AiConversation,
   type Entry,
   type EntryDraft,
+  type ReviewHistory,
   type ReviewScope,
   type WaitingItem,
 } from './domain'
@@ -28,6 +31,7 @@ const DB_NAME = 'japanese-notes'
 const DB_VERSION = 2
 const REVIEW_SCOPE_META = 'review-scope'
 const AI_CONVERSATION_META = 'ai-conversation'
+const REVIEW_HISTORY_META = 'review-history'
 
 type MetaEntry = {
   key: string
@@ -350,8 +354,15 @@ async function putMetaJson(key: string, value: unknown) {
   await db.put('meta', { key, value: JSON.stringify(value) })
 }
 
-export function getReviewScope() {
-  return getMetaJson(REVIEW_SCOPE_META, reviewScopeSchema, { ...DEFAULT_REVIEW_SCOPE })
+export async function getReviewScope() {
+  const db = await getDb()
+  const record = await db.get('meta', REVIEW_SCOPE_META)
+  if (!record) return migrateReviewScope(null)
+  try {
+    return migrateReviewScope(JSON.parse(record.value))
+  } catch {
+    return migrateReviewScope(null)
+  }
 }
 
 export async function putReviewScope(scope: ReviewScope) {
@@ -370,11 +381,36 @@ export async function putAiConversation(conversation: AiConversation) {
   return valid
 }
 
+export function getReviewHistory(): Promise<ReviewHistory> {
+  return getMetaJson(REVIEW_HISTORY_META, reviewHistorySchema, [])
+}
+
+export async function putReviewHistory(history: ReviewHistory) {
+  const valid = reviewHistorySchema.parse(history)
+  await putMetaJson(REVIEW_HISTORY_META, valid)
+  return valid
+}
+
+export async function saveReviewResult(entry: Entry, history: ReviewHistory) {
+  const validEntry = normalizeEntry(entrySchema.parse(entry))
+  const validHistory = reviewHistorySchema.parse(history)
+  const db = await getDb()
+  const tx = db.transaction(['entries', 'meta'], 'readwrite')
+  await tx.objectStore('entries').put(validEntry)
+  await tx.objectStore('meta').put({
+    key: REVIEW_HISTORY_META,
+    value: JSON.stringify(validHistory),
+  })
+  await tx.done
+  return { entry: validEntry, history: validHistory }
+}
+
 export async function replaceAllData(
   entries: Entry[],
   waitingItems: WaitingItem[],
   reviewScope: ReviewScope = { ...DEFAULT_REVIEW_SCOPE },
   aiConversation: AiConversation = { messages: [] },
+  reviewHistory: ReviewHistory = [],
 ) {
   const db = await getDb()
   const tx = db.transaction(['entries', 'waiting', 'meta'], 'readwrite')
@@ -399,6 +435,10 @@ export async function replaceAllData(
     key: AI_CONVERSATION_META,
     value: JSON.stringify(aiConversationSchema.parse(aiConversation)),
   })
+  metaStore.put({
+    key: REVIEW_HISTORY_META,
+    value: JSON.stringify(reviewHistorySchema.parse(reviewHistory)),
+  })
   await tx.done
 }
 
@@ -407,8 +447,15 @@ export async function replaceEntriesFromBackup(
   waitingItems: WaitingItem[],
   reviewScope: ReviewScope = { ...DEFAULT_REVIEW_SCOPE },
   aiConversation: AiConversation = { messages: [] },
+  reviewHistory: ReviewHistory = [],
 ) {
-  await replaceAllData(entries, waitingItems, reviewScope, aiConversation)
+  await replaceAllData(
+    entries,
+    waitingItems,
+    reviewScope,
+    aiConversation,
+    reviewHistory,
+  )
 }
 
 export async function resetDatabaseForTests() {

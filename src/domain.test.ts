@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildEntriesFromGlobalOperations,
+  DEFAULT_REVIEW_TUNING,
   draftTags,
   draftToEntry,
   entryList,
   getLibraryStats,
   normalizeEntry,
   normalizeEntryDraft,
+  migrateReviewScope,
   migrateStoredEntry,
+  reviewScopeSchema,
   searchEntries,
   sortEntries,
   splitSecondaryForms,
@@ -186,5 +189,32 @@ describe('library domain', () => {
       headword: '...をお勧め/薦めします',
       secondaryForms: [],
     })
+  })
+
+  it('defaults and validates review tuning while migrating the previous scope shape', () => {
+    expect(
+      migrateReviewScope({
+        lists: ['pattern'],
+        buckets: ['new'],
+        direction: 'ja-zh',
+      }),
+    ).toMatchObject({
+      lists: ['pattern'],
+      buckets: ['new'],
+      direction: 'ja-zh',
+      tuning: DEFAULT_REVIEW_TUNING,
+    })
+    expect(
+      reviewScopeSchema.safeParse({
+        lists: ['pattern'],
+        buckets: ['new'],
+        direction: 'zh-ja',
+        tuning: {
+          weights: [50, 20, 1],
+          cooldown: 501,
+          earlyGaps: [10, 20],
+        },
+      }).success,
+    ).toBe(false)
   })
 })

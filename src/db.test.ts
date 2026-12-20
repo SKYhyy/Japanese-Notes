@@ -5,15 +5,18 @@ import {
   applyEntryOperationsIfUnchanged,
   discardWaitingItem,
   finalizeWaitingItem,
+  getReviewHistory,
   listEntries,
   listWaitingItems,
   putEntry,
+  putReviewHistory,
   removeEntry,
   removeWaitingItem,
   reorderEntries,
   replaceEntriesFromBackup,
   resetDatabaseForTests,
   restoreWaitingItem,
+  saveReviewResult,
   seedVocabularyIfNeeded,
 } from './db'
 import { cleanupDraft, makeEntry, nounDraft, patternDraft } from './test/fixtures'
@@ -91,6 +94,23 @@ describe('IndexedDB repository', () => {
     )
     expect(applied).toBe(false)
     expect((await listEntries())[0]?.meaning).toBe(verb.meaning)
+  })
+
+  it('persists duplicate review history independently from entries', async () => {
+    const history = Array.from({ length: 500 }, (_, index) => `entry-${index % 9}`)
+    await putReviewHistory(history)
+    expect(await getReviewHistory()).toEqual(history)
+    expect(await listEntries()).toEqual([])
+  })
+
+  it('saves a swipe result and its history entry together', async () => {
+    const entry = {
+      ...makeEntry(cleanupDraft, 'reviewed'),
+      review: { level: 0 as const, lastReviewedAt: '2026-12-20T00:00:00.000Z' },
+    }
+    await saveReviewResult(entry, ['reviewed'])
+    expect((await listEntries())[0]?.review).toEqual(entry.review)
+    expect(await getReviewHistory()).toEqual(['reviewed'])
   })
 
   it('persists manual ordering and rejects mixing lists', async () => {
