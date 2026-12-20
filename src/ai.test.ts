@@ -83,7 +83,7 @@ describe('DeepSeek integration', () => {
   it('extracts multiple validated candidates from raw material and chat', async () => {
     const splitPattern = {
       ...patternDraft,
-      headword: '...をお勧め',
+      headword: '…をお勧め',
       secondaryForms: ['薦めします'],
     }
     const fetchMock = vi.fn(async () =>
@@ -112,6 +112,7 @@ describe('DeepSeek integration', () => {
     expect(body.messages[0].content).toContain('number')
     expect(body.messages[0].content).toContain('默认把所有可复用表达整理为 kind="pattern"')
     expect(body.messages[0].content).toContain('secondaryForms 永远返回 []')
+    expect(body.messages[0].content).toContain('U+002E')
   })
 
   it('recognizes a manually entered word and rejects malformed shapes', async () => {

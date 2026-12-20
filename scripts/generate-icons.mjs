@@ -45,25 +45,87 @@ function roundedRectDistance(x, y, cx, cy, halfWidth, halfHeight, radius) {
   )
 }
 
-function insideAccentLine(x, y) {
-  const clampedX = Math.min(Math.max(x, 148), 364)
-  return Math.hypot(x - clampedX, y - 256) <= 15
+const ICON_SCALE = 0.88
+
+function scaleX(value) {
+  return 256 + (value - 256) * ICON_SCALE
+}
+
+function scaleY(value) {
+  return 256 + (value - 256) * ICON_SCALE
+}
+
+function insideCapsule(x, y, x1, y1, x2, y2, width) {
+  const dx = x2 - x1
+  const dy = y2 - y1
+  const t = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy)))
+  return Math.hypot(x - (x1 + dx * t), y - (y1 + dy * t)) <= width / 2
+}
+
+const bookmarkPoints = [
+  [scaleX(302), scaleY(99)],
+  [scaleX(356), scaleY(99)],
+  [scaleX(356), scaleY(303)],
+  [scaleX(329), scaleY(277)],
+  [scaleX(302), scaleY(303)],
+]
+
+function insidePolygon(x, y, points) {
+  let inside = false
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [xi, yi] = points[i]
+    const [xj, yj] = points[j]
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
+      inside = !inside
+    }
+  }
+  return inside
 }
 
 function sampleColor(x, y) {
   if (roundedRectDistance(x, y, 256, 256, 198, 198, 112) > 0) {
     return COLORS.background
   }
+  let color = COLORS.surface
   if (
-    roundedRectDistance(x, y, 256, 256, 117, 152, 40) <= 0 &&
-    roundedRectDistance(x, y, 256, 256, 87, 122, 25) > 0
+    roundedRectDistance(
+      x,
+      y,
+      256,
+      scaleY(263),
+      120 * ICON_SCALE,
+      150 * ICON_SCALE,
+      40 * ICON_SCALE,
+    ) <= 0
   ) {
-    return COLORS.ink
+    color = COLORS.ink
   }
-  if (insideAccentLine(x, y)) {
-    return COLORS.accent
+  if (
+    insideCapsule(
+      x,
+      y,
+      scaleX(184),
+      scaleY(345),
+      scaleX(266),
+      scaleY(345),
+      18 * ICON_SCALE,
+    ) ||
+    insideCapsule(
+      x,
+      y,
+      scaleX(184),
+      scaleY(381),
+      scaleX(240),
+      scaleY(381),
+      18 * ICON_SCALE,
+    )
+  ) {
+    color = COLORS.surface
   }
-  return COLORS.surface
+  if (insidePolygon(x, y, bookmarkPoints)) {
+    color = COLORS.accent
+  }
+  return color
 }
 
 function renderPng(size) {
@@ -116,9 +178,9 @@ function renderPng(size) {
 const outputDir = resolve('public')
 mkdirSync(outputDir, { recursive: true })
 for (const [name, size] of [
-  ['icon-192.png', 192],
-  ['icon-512.png', 512],
-  ['apple-touch-icon.png', 180],
+  ['icon-192-bookmark.png', 192],
+  ['icon-512-bookmark.png', 512],
+  ['apple-touch-icon-bookmark.png', 180],
 ]) {
   writeFileSync(resolve(outputDir, name), renderPng(size))
 }

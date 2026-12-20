@@ -19,7 +19,12 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         injectRegister: 'auto',
-        includeAssets: ['favicon.svg', 'icon.svg', 'apple-touch-icon.png', 'OFL.txt'],
+        includeAssets: [
+          'favicon.svg',
+          'icon.svg',
+          'apple-touch-icon-bookmark.png',
+          'OFL.txt',
+        ],
         manifest: {
           name: '日本語ノート',
           short_name: '日本語ノート',
@@ -34,19 +39,19 @@ export default defineConfig(() => {
           background_color: '#0e1110',
           icons: [
             {
-              src: 'icon-192.png',
+              src: 'icon-192-bookmark.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: 'icon-512.png',
+              src: 'icon-512-bookmark.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: 'icon-512.png',
+              src: 'icon-512-bookmark.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

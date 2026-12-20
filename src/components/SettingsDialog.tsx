@@ -125,7 +125,6 @@ export function SettingsDialog({
             name="deepseek-api-key"
             value={keyValue}
             onChange={(event) => setKeyValue(event.target.value)}
-            placeholder="sk-..."
             autoComplete="off"
             autoCapitalize="none"
             autoCorrect="off"

@@ -283,13 +283,6 @@ export function EntryForm({
           onChange={(event) =>
             setDraft((current) => ({ ...current, headword: event.target.value }))
           }
-          placeholder={
-            draft.kind === 'pattern'
-              ? '例：鞄に荷物を詰めます'
-              : draft.category === 'number'
-                ? '例：四時(間)'
-                : '例：片付ける'
-          }
           autoComplete="off"
         />
       </label>
@@ -316,11 +309,6 @@ export function EntryForm({
           <input
             value={secondaryText}
             onChange={(event) => setSecondaryText(event.target.value)}
-            placeholder={
-              draft.category === 'number'
-                ? '用 / 分隔，例：よじ(かん)'
-                : '用 / 分隔，例：片づける/かたづける'
-            }
             autoComplete="off"
           />
         </label>
@@ -390,7 +378,6 @@ export function EntryForm({
           onChange={(event) =>
             setDraft((current) => ({ ...current, meaning: event.target.value }))
           }
-          placeholder="例：整理/收拾"
         />
       </label>
 

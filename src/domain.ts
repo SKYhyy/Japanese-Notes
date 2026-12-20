@@ -283,24 +283,36 @@ export function draftToEntry(draft: EntryDraft, existing?: Entry): Entry {
 export function normalizePatternForms(headword: string, secondaryForms: string[]) {
   const merged = [headword, ...secondaryForms].map((part) => part.trim()).filter(Boolean)
   return {
-    headword: merged.join('/'),
+    headword: normalizePatternHeadword(merged.join('/')),
     secondaryForms: [] as string[],
   }
 }
 
+export function normalizePatternHeadword(value: string) {
+  return value.replace(/…+/gu, '...').replace(/．{2,}/gu, '...')
+}
+
 export function normalizeEntryDraft(draft: EntryDraft): EntryDraft {
-  if (draft.kind !== 'pattern' || draft.secondaryForms.length === 0) return draft
+  if (draft.kind !== 'pattern') return draft
+  const normalized = normalizePatternForms(draft.headword, draft.secondaryForms)
+  if (normalized.headword === draft.headword && draft.secondaryForms.length === 0) {
+    return draft
+  }
   return {
     ...draft,
-    ...normalizePatternForms(draft.headword, draft.secondaryForms),
+    ...normalized,
   }
 }
 
 export function normalizeEntry(entry: Entry): Entry {
-  if (entry.kind !== 'pattern' || entry.secondaryForms.length === 0) return entry
+  if (entry.kind !== 'pattern') return entry
+  const normalized = normalizePatternForms(entry.headword, entry.secondaryForms)
+  if (normalized.headword === entry.headword && entry.secondaryForms.length === 0) {
+    return entry
+  }
   return {
     ...entry,
-    ...normalizePatternForms(entry.headword, entry.secondaryForms),
+    ...normalized,
   }
 }
 

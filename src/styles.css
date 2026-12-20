@@ -848,7 +848,7 @@ textarea::placeholder {
 .capture-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
 }
 
@@ -1306,6 +1306,18 @@ dialog.modal.full-modal {
   padding: 6px 9px;
   border: 1px solid var(--line);
   text-align: left;
+  vertical-align: top;
+}
+
+.message-markdown th {
+  background: rgba(236, 233, 225, 0.07);
+  color: var(--text);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.message-markdown tr:nth-child(even) td {
+  background: rgba(236, 233, 225, 0.025);
 }
 
 .message-markdown hr {

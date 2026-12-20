@@ -70,6 +70,7 @@ export function LibraryView({
   const [drag, setDrag] = useState<DragState | null>(null)
   const [reorderError, setReorderError] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
+  const detailRef = useRef<HTMLElement>(null)
   const pressRef = useRef<PressState | null>(null)
   const dragRef = useRef<DragState | null>(null)
   const suppressClickRef = useRef(false)
@@ -122,6 +123,57 @@ export function LibraryView({
     },
     [],
   )
+
+  useEffect(() => {
+    const node = detailRef.current
+    if (!selectedList || !node) return
+    let start: { x: number; y: number } | null = null
+
+    const handleTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1 || dragRef.current) {
+        start = null
+        return
+      }
+      const touch = event.touches[0]!
+      start = { x: touch.clientX, y: touch.clientY }
+    }
+    const handleTouchMove = (event: TouchEvent) => {
+      if (!start || dragRef.current) return
+      const touch = event.touches[0]!
+      const dx = touch.clientX - start.x
+      const dy = touch.clientY - start.y
+      if (dx > 12 && dx > Math.abs(dy) * 1.25 && event.cancelable) {
+        event.preventDefault()
+      }
+    }
+    const handleTouchEnd = (event: TouchEvent) => {
+      if (!start || dragRef.current) {
+        start = null
+        return
+      }
+      const touch = event.changedTouches[0]!
+      const dx = touch.clientX - start.x
+      const dy = touch.clientY - start.y
+      start = null
+      if (dx >= 72 && Math.abs(dy) <= dx * 0.75 && Math.abs(dy) <= 90) {
+        onSelectList(null)
+      }
+    }
+    const cancel = () => {
+      start = null
+    }
+
+    node.addEventListener('touchstart', handleTouchStart, { passive: true })
+    node.addEventListener('touchmove', handleTouchMove, { passive: false })
+    node.addEventListener('touchend', handleTouchEnd, { passive: true })
+    node.addEventListener('touchcancel', cancel)
+    return () => {
+      node.removeEventListener('touchstart', handleTouchStart)
+      node.removeEventListener('touchmove', handleTouchMove)
+      node.removeEventListener('touchend', handleTouchEnd)
+      node.removeEventListener('touchcancel', cancel)
+    }
+  }, [selectedList, onSelectList])
 
   const submitOrder = async (orderedIds: string[]) => {
     setReorderError('')
@@ -323,7 +375,11 @@ export function LibraryView({
     const meta = LIST_META[list]
 
     return (
-      <section className="view library-detail" aria-labelledby="list-heading">
+      <section
+        ref={detailRef}
+        className="view library-detail"
+        aria-labelledby="list-heading"
+      >
         <button
           className="back-button"
           type="button"
@@ -450,7 +506,6 @@ export function LibraryView({
   return (
     <section className="view library-home" aria-labelledby="library-heading">
       <header className="view-heading">
-        <p className="eyebrow">个人日语资料库</p>
         <h1 id="library-heading">词库</h1>
       </header>
 

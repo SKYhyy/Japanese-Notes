@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react'
 import {
-  DEEPSEEK_CONFIG,
   operationTargetLabel,
   proposeGlobalOperations,
 } from '../ai'
@@ -140,7 +139,6 @@ export function AiManageView({
   return (
     <section className="view ai-view" aria-labelledby="ai-heading">
       <header className="view-heading">
-        <p className="eyebrow">{DEEPSEEK_CONFIG.modelLabel} · 推理强度：{DEEPSEEK_CONFIG.effortLabel}</p>
         <h1 id="ai-heading">AI 管理</h1>
       </header>
 
@@ -155,32 +153,27 @@ export function AiManageView({
             <span>DeepSeek API 余额</span>
             <strong>{formatBalance(balance)}</strong>
           </div>
-          <small>
-            {balance.error ? (
-              <span>{balance.error}</span>
-            ) : balance.balance ? (
-              <>
-                <span>{balance.balance.isAvailable ? '可用' : '余额不足'}</span>
-                <span>{formatTime(balance.balance.updatedAt)} 更新 · 每分钟自动刷新</span>
-              </>
-            ) : (
-              <span>{balance.loading ? '正在查询余额…' : '等待联网更新'}</span>
-            )}
-          </small>
+          {(balance.error || balance.balance) && (
+            <small>
+              <span>
+                {balance.error
+                  ? balance.error
+                  : `${formatTime(balance.balance!.updatedAt)} 更新`}
+              </span>
+            </small>
+          )}
         </section>
       )}
 
       <form className="command-box" onSubmit={handleGenerate}>
-        <label htmlFor="ai-command">用一句话描述要怎样整理词库</label>
+        <label htmlFor="ai-command">输入管理词库的指令</label>
         <textarea
           id="ai-command"
           rows={3}
           value={command}
           onChange={(event) => setCommand(event.target.value)}
-          placeholder="例：把所有名词释义里的“…的”精简为更自然的说法"
         />
         <div className="capture-footer">
-          <span className="field-note">AI 只提出草案；你确认前不会改动任何条目。</span>
           <button className="primary-button compact" type="submit" disabled={aiDisabled}>
             {generating ? '生成中…' : '生成修改草案'}
           </button>
@@ -201,14 +194,7 @@ export function AiManageView({
       {error && <p className="form-error" role="alert">{error}</p>}
       {success && <p className="form-notice" role="status">{success}</p>}
 
-      {operations === null ? (
-        <div className="empty-state ai-empty">
-          <strong>先让 AI 读懂整座词库</strong>
-          <p>
-            它会一次读取全部 {entries.length} 条词条，再给出新增、修改或删除草案。
-          </p>
-        </div>
-      ) : operations.length === 0 ? (
+      {operations !== null && operations.length === 0 ? (
         <div className="empty-state">
           <strong>没有需要修改的条目</strong>
           <p>可以换成更明确的指令，或清空当前指令重新描述。</p>
@@ -216,7 +202,7 @@ export function AiManageView({
             返回
           </button>
         </div>
-      ) : (
+      ) : operations && operations.length > 0 ? (
         <section className="operation-review" aria-label="AI 修改草案">
           <div className="section-topline">
             <div>
@@ -356,7 +342,7 @@ export function AiManageView({
             </div>
           )}
         </section>
-      )}
+      ) : null}
 
       <EntryEditor
         open={Boolean(editing)}

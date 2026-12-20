@@ -73,13 +73,13 @@ await context.route('https://api.deepseek.com/chat/completions', async (route) =
 
   if (system.includes('你是一位严谨的日语家教')) {
     content =
-      '## 结构分析\n\n- **名词 + 助词**\n- 语法：这里使用固定搭配。\n\n> 把行李装进包里。'
+      '## 结构分析\n\n- **名词 + 助词**\n- 语法：这里使用固定搭配。\n\n| 部分 | 作用 |\n| --- | --- |\n| ここの机 | “这里的桌子”。ここ＋の修饰机 |\n| は | 提示主题。这里的主题在逻辑上是动词使う的宾语 |\n\n> 把行李装进包里。'
   } else if (system.includes('根据原始语料及已有问答')) {
     content = JSON.stringify({
       candidates: [
         {
           kind: 'pattern',
-          headword: '...をお勧め',
+          headword: '…をお勧め',
           secondaryForms: ['薦めします'],
           meaning: '向您推荐...',
         },
@@ -156,9 +156,23 @@ page.on('pageerror', (error) => browserErrors.push(`pageerror: ${error.message}`
 page.on('console', (message) => {
   if (message.type() === 'error') browserErrors.push(`console: ${message.text()}`)
 })
+async function expectNoPlaceholder(locator, label) {
+  if ((await locator.getAttribute('placeholder')) !== null) {
+    throw new Error(`${label} should not have a placeholder`)
+  }
+}
 
 await page.goto(baseUrl, { waitUntil: 'networkidle' })
 await page.getByRole('heading', { name: '词库' }).waitFor()
+if ((await page.getByText('个人日语资料库').count()) !== 0) {
+  throw new Error('Library eyebrow copy should be removed')
+}
+if ((await page.getByText(/本地词库 · 离线可用|当前离线 · 本地功能可用/).count()) !== 0) {
+  throw new Error('Header offline copy should be removed')
+}
+if ((await page.getByLabel('搜索全部词条').getAttribute('placeholder')) === null) {
+  throw new Error('Global search placeholder should remain')
+}
 await page.evaluate(() => {
   const event = new Event('beforeinstallprompt')
   event.prompt = async () => {}
@@ -192,6 +206,9 @@ await page.screenshot({ path: `${outputDir}/home-390.png`, fullPage: true })
 
 await page.getByRole('button', { name: /動詞/ }).click()
 await page.getByRole('heading', { name: /動詞/ }).waitFor()
+if ((await page.getByLabel('在動詞中搜索').getAttribute('placeholder')) === null) {
+  throw new Error('List search placeholder should remain')
+}
 const firstSeedVerb = await page.locator('.entry-row').first().innerText()
 if (!firstSeedVerb.includes('する')) throw new Error('Seeded verb order is incorrect')
 
@@ -270,7 +287,19 @@ if ((await page.locator('.title-count').innerText()) !== '83') {
 }
 await page.locator('.entry-row').filter({ hasText: '四時(間)' }).waitFor()
 await page.screenshot({ path: `${outputDir}/number-list-390.png`, fullPage: false })
-await page.getByRole('button', { name: '返回词库' }).click()
+await cdp.send('Input.dispatchTouchEvent', {
+  type: 'touchStart',
+  touchPoints: [{ x: 36, y: 420, id: 2 }],
+})
+for (let step = 1; step <= 6; step += 1) {
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [{ x: 36 + step * 24, y: 420, id: 2 }],
+  })
+  await page.waitForTimeout(20)
+}
+await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+await page.getByRole('heading', { name: '词库' }).waitFor()
 
 await page.getByRole('button', { name: /文型/ }).click()
 const wholePattern = page.locator('.entry-row').filter({
@@ -286,10 +315,14 @@ if (
 ) {
   throw new Error('Pattern headword did not keep the entire token')
 }
-await page.getByRole('button', { name: '返回词库' }).click()
+await page.evaluate(() => window.history.back())
+await page.getByRole('heading', { name: '词库' }).waitFor()
 
 await page.getByRole('button', { name: /^他/ }).click()
 await page.getByRole('button', { name: '添加' }).click()
+await expectNoPlaceholder(page.getByLabel('条目名'), 'Entry headword')
+await expectNoPlaceholder(page.getByLabel('备用写法或读音'), 'Entry secondary forms')
+await expectNoPlaceholder(page.getByLabel('中文释义'), 'Entry meaning')
 await page.getByLabel('条目名').fill('検証用表現')
 await page.getByLabel('备用写法或读音').fill('けんしょうようひょうげん')
 await page.getByLabel('中文释义').fill('浏览器测试')
@@ -314,10 +347,21 @@ await page.locator('.entry-main').filter({ hasText: '片付ける' }).waitFor()
 await page.getByLabel('搜索全部词条').fill('')
 
 await page.getByRole('button', { name: /待整理/ }).click()
-await page.getByLabel('记下一条值得整理的语料').fill('鞄に荷物を詰める')
+if ((await page.getByText('先收下来，稍后慢慢整理').count()) !== 0) {
+  throw new Error('Waiting eyebrow copy should be removed')
+}
+if ((await page.getByText('加入队列后可随时向 AI 提问。').count()) !== 0) {
+  throw new Error('Waiting capture helper copy should be removed')
+}
+await expectNoPlaceholder(page.getByLabel('添加语料'), 'Waiting capture')
+await page.getByLabel('添加语料').fill('鞄に荷物を詰める')
 await page.getByRole('button', { name: '加入队列' }).click()
 await page.getByRole('button', { name: /鞄に荷物を詰める/ }).click()
 await page.getByRole('heading', { name: '处理原始语料' }).waitFor()
+if ((await page.getByText('先理解，再整理').count()) !== 0) {
+  throw new Error('Waiting empty-chat hint should be removed')
+}
+await expectNoPlaceholder(page.getByLabel('向 AI 提问'), 'AI chat question')
 await page.screenshot({ path: `${outputDir}/waiting-390.png`, fullPage: true })
 await page.getByRole('button', { name: '关闭' }).click()
 await page.getByRole('button', { name: /鞄に荷物を詰める/ }).click()
@@ -358,6 +402,7 @@ const apiKeyInput = page.getByLabel('DeepSeek API Key')
 if ((await apiKeyInput.getAttribute('type')) !== 'text') {
   throw new Error('API key input must not be recognized as a password field')
 }
+await expectNoPlaceholder(apiKeyInput, 'DeepSeek API key')
 const textSecurity = await apiKeyInput.evaluate((element) =>
   getComputedStyle(element).getPropertyValue('-webkit-text-security'),
 )
@@ -370,15 +415,38 @@ await page.getByText('API Key 已保存在此设备。').waitFor()
 await page.getByRole('button', { name: '关闭' }).click()
 await page.getByText('¥88.88').waitFor()
 if (balanceRequests < 1) throw new Error('DeepSeek balance endpoint was not requested')
+if (
+  (await page.getByText('DeepSeek V4.1 Flash · 推理强度：中等').count()) !== 0 ||
+  (await page.getByLabel('输入管理词库的指令').count()) !== 1
+) {
+  throw new Error('AI heading or command label is incorrect')
+}
+if (
+  (await page.getByText('AI 只提出草案；你确认前不会改动任何条目。').count()) !== 0 ||
+  (await page.getByText('先让 AI 读懂整座词库').count()) !== 0 ||
+  (await page.getByText(/每分钟自动刷新/).count()) !== 0
+) {
+  throw new Error('Removed AI helper copy is still visible')
+}
+await expectNoPlaceholder(page.getByLabel('输入管理词库的指令'), 'AI management command')
 
 await page.getByRole('button', { name: /待整理/ }).click()
-await page.getByLabel('记下一条值得整理的语料').fill('片付ける')
+await page.getByLabel('添加语料').fill('片付ける')
 await page.getByRole('button', { name: '加入队列' }).click()
 await page.getByRole('button', { name: /片付ける/ }).click()
 await page.getByRole('button', { name: /默认分析/ }).click()
 await page.locator('.message-markdown h2').filter({ hasText: '结构分析' }).waitFor()
 await page.locator('.message-markdown strong').filter({ hasText: '名词 + 助词' }).waitFor()
 await page.locator('.message-markdown blockquote').waitFor()
+const markdownTable = page.locator('.message-markdown table')
+await markdownTable.waitFor()
+if (
+  JSON.stringify(await markdownTable.locator('th').allTextContents()) !==
+  JSON.stringify(['部分', '作用'])
+) {
+  throw new Error('Markdown table headers were not rendered')
+}
+await markdownTable.locator('td').filter({ hasText: 'ここの机' }).waitFor()
 const markdownFont = await page.locator('.message-markdown').evaluate((element) =>
   getComputedStyle(element).fontFamily,
 )
@@ -404,6 +472,23 @@ await duplicateCandidate.uncheck()
 await page.getByRole('button', { name: '加入词库（1）' }).click()
 await page.getByRole('heading', { name: '确认候选条目' }).waitFor({ state: 'detached' })
 
+await page.getByLabel('添加语料').fill('手動テスト文型')
+await page.getByRole('button', { name: '加入队列' }).click()
+await page.locator('.queue-row').filter({ hasText: '手動テスト文型' }).click()
+await page.getByRole('button', { name: '手动整理' }).click()
+await page.getByRole('heading', { name: '确认候选条目' }).waitFor()
+await page.getByLabel('条目名').fill('手動テスト文型')
+await page.getByLabel('中文释义').fill('手动整理测试')
+await page.getByRole('button', { name: '完成修改' }).click()
+await page.locator('.candidate-card').filter({ hasText: '手動テスト文型' }).waitFor()
+await page.getByRole('button', { name: '添加候选项' }).click()
+await page.getByLabel('条目名').fill('手動テスト二')
+await page.getByLabel('中文释义').fill('第二个手动候选')
+await page.getByRole('button', { name: '完成修改' }).click()
+await page.locator('.candidate-card').filter({ hasText: '手動テスト二' }).waitFor()
+await page.getByRole('button', { name: '加入词库（2）' }).click()
+await page.getByRole('heading', { name: '确认候选条目' }).waitFor({ state: 'detached' })
+
 await page.getByRole('button', { name: /词库/ }).click()
 await page.getByRole('button', { name: /名詞/ }).click()
 await page.getByRole('button', { name: '添加' }).click()
@@ -418,7 +503,7 @@ await page.locator('.entry-row').filter({ hasText: '検証名詞' }).waitFor()
 await page.getByRole('button', { name: '返回词库' }).click()
 
 await page.getByRole('button', { name: /AI 管理/ }).click()
-await page.getByLabel('用一句话描述要怎样整理词库').fill('给明るい添加清晰的中文释义')
+await page.getByLabel('输入管理词库的指令').fill('给明るい添加清晰的中文释义')
 await page.getByRole('button', { name: '生成修改草案' }).click()
 await page.getByRole('heading', { name: '修改草案' }).waitFor()
 await page.screenshot({ path: `${outputDir}/ai-manage-390.png`, fullPage: true })
@@ -446,7 +531,7 @@ if (backupBuffer.toString('utf8').includes('sk-browser-test')) {
 }
 await page.getByRole('button', { name: '关闭' }).click()
 
-await page.getByLabel('用一句话描述要怎样整理词库').fill('删除片付ける')
+await page.getByLabel('输入管理词库的指令').fill('删除片付ける')
 await page.getByRole('button', { name: '生成修改草案' }).click()
 await page.getByRole('button', { name: '检查并删除（1）' }).click()
 await page.getByRole('button', { name: '确认删除并应用' }).click()
@@ -497,6 +582,18 @@ const manifestResponse = await desktopPage.request.get(
 )
 if (!manifestResponse.ok()) throw new Error('PWA manifest was not reachable')
 const manifest = await manifestResponse.json()
+if (
+  !manifest.icons.some((icon) => icon.src === 'icon-192-bookmark.png') ||
+  !manifest.icons.some(
+    (icon) => icon.src === 'icon-512-bookmark.png' && icon.purpose === 'maskable',
+  )
+) {
+  throw new Error('Bookmark icon entries are missing from the PWA manifest')
+}
+const iconResponse = await desktopPage.request.get(
+  new URL('icon-512-bookmark.png', baseUrl).href,
+)
+if (!iconResponse.ok()) throw new Error('Bookmark icon was not reachable')
 
 if (browserErrors.length) {
   throw new Error(`Browser console errors:\n${browserErrors.join('\n')}`)
@@ -512,15 +609,21 @@ console.log(
       longPressTouchReorder: true,
       jumpToLatest: true,
       jumpToTop: true,
+      swipeBackToList: true,
+      historyBackStaysInApp: true,
+      compactUiCopy: true,
+      noNonSearchPlaceholders: true,
       favoriteToggle: true,
       patternWholeHeadword: true,
       markdownRendered: true,
+      markdownTable: true,
       chineseFont: true,
       installPromptUi: true,
       apiKeyMaskedWithoutPasswordField: true,
       balanceLoaded: true,
       offlineReload: true,
       aiWaitingFlow: true,
+      manualWaitingOrganize: true,
       aiWordRecognition: true,
       aiGlobalEditAndDelete: true,
       aiRequestCount: aiBodies.length,
@@ -528,6 +631,7 @@ console.log(
       serviceWorkerActive,
       noHorizontalOverflow: true,
       manifestName: manifest.name,
+      bookmarkIcon: true,
       browserErrors,
     },
     null,

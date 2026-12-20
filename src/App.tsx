@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   listEntries,
   listWaitingItems,
@@ -9,6 +9,7 @@ import {
   seedVocabularyIfNeeded,
 } from './db'
 import {
+  LIBRARY_LISTS,
   draftToEntry,
   nowIso,
   type Entry,
@@ -63,6 +64,10 @@ export default function App() {
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [apiKey, setApiKey] = useState(getApiKey)
+  const selectedListRef = useRef<LibraryList | null>(null)
+  const pendingNavigationRef = useRef<
+    { type: 'home' } | { type: 'tab'; tab: Tab } | null
+  >(null)
   const online = useOnlineStatus()
   const deepSeekBalance = useDeepSeekBalance(apiKey, online)
   const installPrompt = useInstallPrompt()
@@ -109,6 +114,39 @@ export default function App() {
     setApiKey(getApiKey())
   }, [settingsOpen])
 
+  useEffect(() => {
+    selectedListRef.current = selectedList
+  }, [selectedList])
+
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      const pending = pendingNavigationRef.current
+      if (pending) {
+        pendingNavigationRef.current = null
+        const { jpList: _historyList, ...cleanState } = window.history.state ?? {}
+        window.history.replaceState(cleanState, '', window.location.href)
+        setSelectedList(null)
+        setTab(pending.type === 'tab' ? pending.tab : 'library')
+        return
+      }
+      const historyList = event.state?.jpList
+      if (
+        typeof historyList === 'string' &&
+        (LIBRARY_LISTS as readonly string[]).includes(historyList)
+      ) {
+        setTab('library')
+        setSelectedList(historyList as LibraryList)
+        return
+      }
+      if (selectedListRef.current) {
+        setTab('library')
+        setSelectedList(null)
+      }
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
   const closeEditor = useCallback(() => setEditor(null), [])
 
   const handleSaveEntry = async (draft: EntryDraft) => {
@@ -139,6 +177,41 @@ export default function App() {
     await refresh()
   }
 
+  const handleSelectList = (list: LibraryList | null) => {
+    if (list) {
+      if (selectedListRef.current === list) return
+      setTab('library')
+      setSelectedList(list)
+      window.history.pushState(
+        { ...(window.history.state ?? {}), jpList: list },
+        '',
+        window.location.href,
+      )
+      return
+    }
+    if (!selectedListRef.current) return
+    if (window.history.state?.jpList) {
+      pendingNavigationRef.current = { type: 'home' }
+      window.history.back()
+    } else {
+      setSelectedList(null)
+    }
+  }
+
+  const handleTabChange = (nextTab: Tab) => {
+    if (!selectedListRef.current) {
+      setTab(nextTab)
+      return
+    }
+    if (window.history.state?.jpList) {
+      pendingNavigationRef.current = { type: 'tab', tab: nextTab }
+      window.history.back()
+    } else {
+      setSelectedList(null)
+      setTab(nextTab)
+    }
+  }
+
   return (
     <div className="app-shell">
       <header className="app-header">
@@ -146,7 +219,6 @@ export default function App() {
           <span className="brand-mark" aria-hidden="true">日</span>
           <div>
             <strong>日本語ノート</strong>
-            <small>{online ? '本地词库 · 离线可用' : '当前离线 · 本地功能可用'}</small>
           </div>
         </div>
         <div className="header-actions">
@@ -189,7 +261,7 @@ export default function App() {
               <LibraryView
                 entries={entries}
                 selectedList={selectedList}
-                onSelectList={setSelectedList}
+                onSelectList={handleSelectList}
                 onEdit={(entry) => setEditor({ entry })}
                 onReorder={handleReorder}
                 onToggleFavorite={handleToggleFavorite}
@@ -229,10 +301,7 @@ export default function App() {
           type="button"
           className={tab === 'library' ? 'is-active' : ''}
           aria-current={tab === 'library' ? 'page' : undefined}
-          onClick={() => {
-            setTab('library')
-            setSelectedList(null)
-          }}
+          onClick={() => handleTabChange('library')}
         >
           <BookIcon />
           <span>词库</span>
@@ -241,7 +310,7 @@ export default function App() {
           type="button"
           className={tab === 'waiting' ? 'is-active' : ''}
           aria-current={tab === 'waiting' ? 'page' : undefined}
-          onClick={() => setTab('waiting')}
+          onClick={() => handleTabChange('waiting')}
         >
           <TrayIcon />
           <span>待整理</span>
@@ -253,7 +322,7 @@ export default function App() {
           type="button"
           className={tab === 'ai' ? 'is-active' : ''}
           aria-current={tab === 'ai' ? 'page' : undefined}
-          onClick={() => setTab('ai')}
+          onClick={() => handleTabChange('ai')}
         >
           <SparkIcon />
           <span>AI 管理</span>
@@ -279,7 +348,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         onKeyChanged={() => setApiKey(getApiKey())}
         onRestored={async () => {
-          setSelectedList(null)
+          if (selectedListRef.current) handleSelectList(null)
           await refresh()
         }}
       />

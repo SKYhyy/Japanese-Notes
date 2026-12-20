@@ -1,6 +1,5 @@
 node_modules
 .pnpm-store
-回收站
 dist
 .vite
 .taste-skill

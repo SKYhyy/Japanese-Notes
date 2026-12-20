@@ -140,7 +140,7 @@ describe('library domain', () => {
   it('keeps pattern slashes whole and preserves favorite state on edits', () => {
     const splitPattern: EntryDraft = {
       kind: 'pattern',
-      headword: '...をお勧め',
+      headword: '…をお勧め',
       secondaryForms: ['薦めします'],
       meaning: '向您推荐...',
     }
@@ -150,6 +150,13 @@ describe('library domain', () => {
       secondaryForms: [],
       meaning: '向您推荐...',
     })
+    expect(
+      normalizeEntryDraft({
+        ...splitPattern,
+        headword: '．．．をお勧め',
+        secondaryForms: [],
+      }).headword,
+    ).toBe('...をお勧め')
 
     const created = draftToEntry(patternDraft)
     expect(created.favorite).toBe(false)

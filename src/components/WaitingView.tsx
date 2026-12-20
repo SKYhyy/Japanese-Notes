@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import {
   DEFAULT_ANALYSIS_PROMPT,
   askWaitingQuestion,
@@ -117,21 +118,18 @@ export function WaitingView({
   return (
     <section className="view waiting-view" aria-labelledby="waiting-heading">
       <header className="view-heading">
-        <p className="eyebrow">先收下来，稍后慢慢整理</p>
         <h1 id="waiting-heading">待整理</h1>
       </header>
 
       <form className="capture-box" onSubmit={handleAdd}>
-        <label htmlFor="waiting-raw">记下一条值得整理的语料</label>
+        <label htmlFor="waiting-raw">添加语料</label>
         <textarea
           id="waiting-raw"
           rows={2}
           value={rawText}
           onChange={(event) => setRawText(event.target.value)}
-          placeholder="句子、短语或单词都可以"
         />
         <div className="capture-footer">
-          <span className="field-note">加入队列后可随时向 AI 提问。</span>
           <button className="primary-button compact" type="submit" disabled={adding}>
             <PlusIcon />
             {adding ? '添加中…' : '加入队列'}
@@ -184,8 +182,7 @@ export function WaitingView({
           </div>
         ) : (
           <div className="empty-state">
-            <strong>队列是空的</strong>
-            <p>遇到想留意的表达，先记到上面，不必立刻分类。</p>
+            <strong>队列为空</strong>
           </div>
         )
       ) : discarded.length > 0 ? (
@@ -218,8 +215,7 @@ export function WaitingView({
         </div>
       ) : (
         <div className="empty-state">
-          <strong>还没有历史记录</strong>
-          <p>选择“不整理”的原始语料会先保存在这里。</p>
+          <strong>无历史记录</strong>
         </div>
       )}
 
@@ -344,6 +340,35 @@ function WaitingProcessor({
     }
   }
 
+  const newManualCandidate = (): Candidate => {
+    return {
+      key: newId(),
+      selected: true,
+      draft: {
+        kind: 'pattern',
+        headword: '',
+        secondaryForms: [],
+        meaning: '',
+      },
+    }
+  }
+
+  const appendManualCandidate = () => {
+    const candidate = newManualCandidate()
+    setCandidates((current) => [...(current ?? []), candidate])
+    setEditingKey(candidate.key)
+    setError('')
+    setConfirmDiscard(false)
+  }
+
+  const startManual = () => {
+    const candidate = newManualCandidate()
+    setCandidates([candidate])
+    setEditingKey(candidate.key)
+    setError('')
+    setConfirmDiscard(false)
+  }
+
   const handleDiscard = async () => {
     setError('')
     try {
@@ -393,20 +418,30 @@ function WaitingProcessor({
           <div className="section-topline">
             <div>
               <h3>选择要入库的词条</h3>
-              <p>AI 只生成草稿。未勾选的不会保存，所有字段都还能修改。</p>
+              <p>未勾选的不会保存，所有字段都可以修改，也可以继续添加候选。</p>
             </div>
-            <button
-              type="button"
-              className="ghost-button compact"
-              disabled={busy}
-              onClick={() => {
-                setCandidates(null)
-                setEditingKey(null)
-                setError('')
-              }}
-            >
-              继续提问
-            </button>
+            <div className="button-row">
+              <button
+                type="button"
+                className="secondary-button compact"
+                disabled={busy}
+                onClick={appendManualCandidate}
+              >
+                添加候选项
+              </button>
+              <button
+                type="button"
+                className="ghost-button compact"
+                disabled={busy}
+                onClick={() => {
+                  setCandidates(null)
+                  setEditingKey(null)
+                  setError('')
+                }}
+              >
+                继续提问
+              </button>
+            </div>
           </div>
 
           {candidates.length === 0 ? (
@@ -451,14 +486,18 @@ function WaitingProcessor({
                             )
                           }
                         />
-                        <EntryPreview value={candidate.draft} showList />
+                        {candidate.draft.headword ? (
+                          <EntryPreview value={candidate.draft} showList />
+                        ) : (
+                          <span className="field-note">尚未填写条目</span>
+                        )}
                       </label>
                       <button
                         type="button"
                         className="ghost-button compact"
                         onClick={() => setEditingKey(candidate.key)}
                       >
-                        编辑
+                        {candidate.draft.headword ? '编辑' : '填写'}
                       </button>
                     </>
                   )}
@@ -508,19 +547,15 @@ function WaitingProcessor({
         </div>
       ) : (
         <div className="processor-chat">
-          <div className="message-list" aria-live="polite">
-            {item.messages.length === 0 ? (
-              <div className="empty-state subtle">
-                <strong>先理解，再整理</strong>
-                <p>可以直接问一个具体问题，或让 AI 拆解结构、语法和翻译。</p>
-              </div>
-            ) : (
-              item.messages.map((message) => (
+          {(item.messages.length > 0 || asking) && (
+            <div className="message-list" aria-live="polite">
+              {item.messages.map((message) => (
                 <div key={message.id} className={`message-bubble is-${message.role}`}>
                   <span>{message.role === 'user' ? '你' : 'AI'}</span>
                   {message.role === 'assistant' ? (
                     <div className="message-markdown">
                       <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
                         components={{
                           a: ({ node: _node, ...props }) => (
                             <a {...props} target="_blank" rel="noreferrer" />
@@ -534,16 +569,16 @@ function WaitingProcessor({
                     <p>{message.content}</p>
                   )}
                 </div>
-              ))
-            )}
-            {asking && (
-              <div className="message-bubble is-assistant is-pending">
-                <span>AI</span>
-                <p>正在分析…</p>
-              </div>
-            )}
-            <div ref={chatEndRef} />
-          </div>
+              ))}
+              {asking && (
+                <div className="message-bubble is-assistant is-pending">
+                  <span>AI</span>
+                  <p>正在分析…</p>
+                </div>
+              )}
+              <div ref={chatEndRef} />
+            </div>
+          )}
 
           {!hasKey && (
             <div className="inline-callout">
@@ -577,7 +612,6 @@ function WaitingProcessor({
               rows={2}
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
-              placeholder="问一个关于这条语料的问题"
               aria-label="向 AI 提问"
             />
             <button
@@ -610,14 +644,24 @@ function WaitingProcessor({
             </div>
           ) : (
             <div className="sticky-actions">
-              <button
-                type="button"
-                className="text-danger-button"
-                disabled={busy}
-                onClick={() => setConfirmDiscard(true)}
-              >
-                不整理
-              </button>
+              <div className="button-row">
+                <button
+                  type="button"
+                  className="text-danger-button"
+                  disabled={busy}
+                  onClick={() => setConfirmDiscard(true)}
+                >
+                  不整理
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button compact"
+                  disabled={busy}
+                  onClick={startManual}
+                >
+                  手动整理
+                </button>
+              </div>
               <button
                 type="button"
                 className="primary-button"
