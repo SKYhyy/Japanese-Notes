@@ -40,6 +40,7 @@ export function makeEntry(draft: EntryDraft, id: string, index = 0): Entry {
     id,
     createdAt: stamp,
     updatedAt: stamp,
+    review: { level: 1, lastReviewedAt: null },
   } as Entry
 }
 

@@ -123,7 +123,7 @@ function buildRequestBody(
   }
 }
 
-async function requestDeepSeek(
+export async function requestDeepSeek(
   apiKey: string,
   messages: DeepSeekMessage[],
   options: { json?: boolean; signal?: AbortSignal } = {},
@@ -572,7 +572,7 @@ function operationReason(raw: Record<string, unknown>) {
   return typeof value === 'string' ? value.trim().slice(0, 500) || undefined : undefined
 }
 
-function normalizeGlobalResponse(
+export function normalizeGlobalResponse(
   raw: unknown,
   entries: Entry[],
   command: string,

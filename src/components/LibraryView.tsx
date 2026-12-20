@@ -16,8 +16,10 @@ import {
   searchEntries,
   type Entry,
   type LibraryList,
+  type ReviewLevel,
 } from '../domain'
 import { errorMessage } from '../errors'
+import { nextManualReviewLevel, REVIEW_LEVEL_LABELS } from '../review'
 import { EntryPreview } from './EntryPreview'
 import {
   ArrowDownIcon,
@@ -36,7 +38,7 @@ type LibraryViewProps = {
   onEdit: (entry: Entry) => void
   onAdd: (list: LibraryList) => void
   onReorder: (orderedIds: string[]) => Promise<void>
-  onToggleFavorite: (entry: Entry) => Promise<void> | void
+  onChangeReview: (entry: Entry, level: ReviewLevel) => Promise<void> | void
 }
 
 const LONG_PRESS_MS = 450
@@ -64,7 +66,7 @@ export function LibraryView({
   onEdit,
   onAdd,
   onReorder,
-  onToggleFavorite,
+  onChangeReview,
 }: LibraryViewProps) {
   const [query, setQuery] = useState('')
   const [drag, setDrag] = useState<DragState | null>(null)
@@ -74,6 +76,7 @@ export function LibraryView({
   const pressRef = useRef<PressState | null>(null)
   const dragRef = useRef<DragState | null>(null)
   const suppressClickRef = useRef(false)
+  const manualDirectionsRef = useRef<Record<string, 1 | -1>>({})
   const stats = useMemo(() => getLibraryStats(entries), [entries])
   const inList = useMemo(
     () =>
@@ -369,6 +372,12 @@ export function LibraryView({
   }
   const scrollToLatest = () => scrollPage(document.documentElement.scrollHeight)
   const scrollToTop = () => scrollPage(0)
+  const changeReview = (entry: Entry) => {
+    const direction = manualDirectionsRef.current[entry.id] ?? -1
+    const next = nextManualReviewLevel(entry.review.level, direction)
+    manualDirectionsRef.current[entry.id] = next.direction
+    void onChangeReview(entry, next.level)
+  }
 
   if (selectedList) {
     const list = selectedList
@@ -449,7 +458,7 @@ export function LibraryView({
                     }
                     onEdit(entry)
                   }}
-                  onToggleFavorite={() => void onToggleFavorite(entry)}
+                  onChangeReview={() => changeReview(entry)}
                   onMainKeyDown={(event) => handleKeyDown(event, index)}
                   onMainPointerDown={(event) => beginPress(event, entry, index)}
                   onMainPointerMove={(event) => handlePointerMove(event, entry.id)}
@@ -533,7 +542,7 @@ export function LibraryView({
                   entry={entry}
                   showList
                   onEdit={() => onEdit(entry)}
-                  onToggleFavorite={() => void onToggleFavorite(entry)}
+                  onChangeReview={() => changeReview(entry)}
                 />
               ))}
             </div>
@@ -597,7 +606,7 @@ type EntryRowProps = {
   isDropTarget?: boolean
   style?: CSSProperties
   onEdit: (event: ReactMouseEvent<HTMLButtonElement>) => void
-  onToggleFavorite: () => void
+  onChangeReview: () => void
   onMainKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void
   onMainPointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void
   onMainPointerMove?: (event: ReactPointerEvent<HTMLButtonElement>) => void
@@ -613,7 +622,7 @@ function EntryRow({
   isDropTarget = false,
   style,
   onEdit,
-  onToggleFavorite,
+  onChangeReview,
   onMainKeyDown,
   onMainPointerDown,
   onMainPointerMove,
@@ -621,7 +630,8 @@ function EntryRow({
   onMainPointerCancel,
   onMainPointerLeave,
 }: EntryRowProps) {
-  const favorite = Boolean(entry.favorite)
+  const level = entry.review.level
+  const label = REVIEW_LEVEL_LABELS[level]
   return (
     <div
       className={`entry-row ${isDragging ? 'is-dragging' : ''} ${
@@ -646,16 +656,13 @@ function EntryRow({
         <ChevronRightIcon className="row-chevron" />
       </button>
       <button
-        className={`favorite-button ${favorite ? 'is-favorite' : ''}`.trim()}
+        className={`favorite-button is-level-${level}`}
         type="button"
-        aria-label={
-          favorite ? `取消不太熟收藏：${entry.headword}` : `标记为不太熟收藏：${entry.headword}`
-        }
-        aria-pressed={favorite}
-        title={favorite ? '取消收藏' : '收藏（还不太熟）'}
-        onClick={onToggleFavorite}
+        aria-label={`${label}：${entry.headword}`}
+        title={label}
+        onClick={onChangeReview}
       >
-        <StarIcon filled={favorite} />
+        <StarIcon level={level} />
       </button>
     </div>
   )

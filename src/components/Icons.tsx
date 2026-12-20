@@ -46,11 +46,31 @@ export function SparkIcon(props: IconProps) {
   )
 }
 
+export function ReviewIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M7 7.5h10a2 2 0 0 1 2 2v9H9a2 2 0 0 1-2-2z" />
+      <path d="M7 7.5V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8" />
+      <path d="m11 12 1.3 1.3L15 10.6" />
+    </IconBase>
+  )
+}
+
 export function GearIcon(props: IconProps) {
   return (
     <IconBase {...props}>
       <circle cx="12" cy="12" r="3" />
       <path d="M19 12a7.4 7.4 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7.2 7.2 0 0 0-2-1.2L14 3h-4l-.5 2.6a7.2 7.2 0 0 0-2 1.2l-2.4-1-2 3.5 2 1.5A7.4 7.4 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7.2 7.2 0 0 0 2 1.2L10 21h4l.5-2.6a7.2 7.2 0 0 0 2-1.2l2.4 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2Z" />
+    </IconBase>
+  )
+}
+
+export function SlidersIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M4 7h7M15 7h5M4 17h3M11 17h9" />
+      <circle cx="13" cy="7" r="2" />
+      <circle cx="9" cy="17" r="2" />
     </IconBase>
   )
 }
@@ -139,9 +159,23 @@ export function ArrowDownIcon(props: IconProps) {
   )
 }
 
-export function StarIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
+export function StarIcon({
+  filled = false,
+  level = filled ? 2 : 0,
+  ...props
+}: IconProps & { filled?: boolean; level?: 0 | 1 | 2 }) {
   return (
-    <IconBase {...props} fill={filled ? 'currentColor' : 'none'}>
+    <IconBase
+      {...props}
+      strokeWidth={level === 0 ? 1.45 : level === 1 ? 2.2 : 1.8}
+      fill={
+        level === 2
+          ? 'currentColor'
+          : level === 1
+            ? 'rgba(216, 117, 80, 0.34)'
+            : 'none'
+      }
+    >
       <path d="m12 3.2 2.72 5.5 6.08.88-4.4 4.28 1.04 6.06L12 17.06l-5.44 2.86 1.04-6.06L3.2 9.58l6.08-.88z" />
     </IconBase>
   )

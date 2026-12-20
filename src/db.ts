@@ -1,24 +1,33 @@
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import {
+  aiConversationSchema,
+  DEFAULT_REVIEW_SCOPE,
+  DEFAULT_REVIEW_STATE,
   draftToEntry,
   entryList,
   entrySchema,
   entryToDraft,
   LIBRARY_LISTS,
+  migrateStoredEntry,
   newId,
   normalizeEntry,
   nowIso,
+  reviewScopeSchema,
   sortEntries,
   sortWaitingItems,
   waitingItemSchema,
+  type AiConversation,
   type Entry,
   type EntryDraft,
+  type ReviewScope,
   type WaitingItem,
 } from './domain'
 import type { SeedList } from './seedData'
 
 const DB_NAME = 'japanese-notes'
 const DB_VERSION = 2
+const REVIEW_SCOPE_META = 'review-scope'
+const AI_CONVERSATION_META = 'ai-conversation'
 
 type MetaEntry = {
   key: string
@@ -64,7 +73,7 @@ function getDb() {
 export async function listEntries() {
   const db = await getDb()
   const entries = await db.getAll('entries')
-  return sortEntries(entries.map(normalizeEntry))
+  return sortEntries(entries.map((entry) => migrateStoredEntry(entry)))
 }
 
 export async function putEntry(entry: Entry) {
@@ -81,8 +90,8 @@ export async function normalizeStoredPatterns() {
   const entries = await store.getAll()
   let changed = 0
   for (const entry of entries) {
-    const normalized = normalizeEntry(entry)
-    if (normalized !== entry) {
+    const normalized = migrateStoredEntry(entry)
+    if (JSON.stringify(normalized) !== JSON.stringify(entry)) {
       store.put(entrySchema.parse(normalized))
       changed += 1
     }
@@ -149,7 +158,7 @@ export async function seedVocabularyIfNeeded(lists: SeedList[], marker: string) 
           createdAt: stamp,
           updatedAt: stamp,
           position: position++,
-          favorite: false,
+          review: { ...DEFAULT_REVIEW_STATE },
         }),
       )
       entryStore.put(entry)
@@ -295,11 +304,83 @@ export async function applyEntryOperations(
   await tx.done
 }
 
-export async function replaceAllData(entries: Entry[], waitingItems: WaitingItem[]) {
+export async function applyEntryOperationsIfUnchanged(
+  entriesToPut: Entry[],
+  idsToDelete: string[],
+  expectedUpdatedAt: Record<string, string>,
+) {
   const db = await getDb()
-  const tx = db.transaction(['entries', 'waiting'], 'readwrite')
+  const tx = db.transaction('entries', 'readwrite')
+  const store = tx.objectStore('entries')
+  for (const [id, updatedAt] of Object.entries(expectedUpdatedAt)) {
+    const current = await store.get(id)
+    if (!current || current.updatedAt !== updatedAt) {
+      await tx.done
+      return false
+    }
+  }
+  for (const entry of entriesToPut) {
+    await store.put(normalizeEntry(entrySchema.parse(entry)))
+  }
+  for (const id of idsToDelete) {
+    await store.delete(id)
+  }
+  await tx.done
+  return true
+}
+
+async function getMetaJson<T>(
+  key: string,
+  schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false } },
+  fallback: T,
+) {
+  const db = await getDb()
+  const record = await db.get('meta', key)
+  if (!record) return fallback
+  try {
+    const parsed = schema.safeParse(JSON.parse(record.value))
+    return parsed.success ? parsed.data : fallback
+  } catch {
+    return fallback
+  }
+}
+
+async function putMetaJson(key: string, value: unknown) {
+  const db = await getDb()
+  await db.put('meta', { key, value: JSON.stringify(value) })
+}
+
+export function getReviewScope() {
+  return getMetaJson(REVIEW_SCOPE_META, reviewScopeSchema, { ...DEFAULT_REVIEW_SCOPE })
+}
+
+export async function putReviewScope(scope: ReviewScope) {
+  const valid = reviewScopeSchema.parse(scope)
+  await putMetaJson(REVIEW_SCOPE_META, valid)
+  return valid
+}
+
+export function getAiConversation() {
+  return getMetaJson(AI_CONVERSATION_META, aiConversationSchema, { messages: [] })
+}
+
+export async function putAiConversation(conversation: AiConversation) {
+  const valid = aiConversationSchema.parse(conversation)
+  await putMetaJson(AI_CONVERSATION_META, valid)
+  return valid
+}
+
+export async function replaceAllData(
+  entries: Entry[],
+  waitingItems: WaitingItem[],
+  reviewScope: ReviewScope = { ...DEFAULT_REVIEW_SCOPE },
+  aiConversation: AiConversation = { messages: [] },
+) {
+  const db = await getDb()
+  const tx = db.transaction(['entries', 'waiting', 'meta'], 'readwrite')
   const entryStore = tx.objectStore('entries')
   const waitingStore = tx.objectStore('waiting')
+  const metaStore = tx.objectStore('meta')
 
   await entryStore.clear()
   await waitingStore.clear()
@@ -310,14 +391,24 @@ export async function replaceAllData(entries: Entry[], waitingItems: WaitingItem
   for (const item of waitingItems) {
     await waitingStore.put(waitingItemSchema.parse(item))
   }
+  metaStore.put({
+    key: REVIEW_SCOPE_META,
+    value: JSON.stringify(reviewScopeSchema.parse(reviewScope)),
+  })
+  metaStore.put({
+    key: AI_CONVERSATION_META,
+    value: JSON.stringify(aiConversationSchema.parse(aiConversation)),
+  })
   await tx.done
 }
 
 export async function replaceEntriesFromBackup(
   entries: Entry[],
   waitingItems: WaitingItem[],
+  reviewScope: ReviewScope = { ...DEFAULT_REVIEW_SCOPE },
+  aiConversation: AiConversation = { messages: [] },
 ) {
-  await replaceAllData(entries, waitingItems)
+  await replaceAllData(entries, waitingItems, reviewScope, aiConversation)
 }
 
 export async function resetDatabaseForTests() {

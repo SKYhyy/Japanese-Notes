@@ -10,8 +10,10 @@ import { replaceEntriesFromBackup } from '../db'
 import {
   LIST_META,
   LIBRARY_LISTS,
+  type AiConversation,
   type BackupData,
   type Entry,
+  type ReviewScope,
   type WaitingItem,
 } from '../domain'
 import { errorMessage } from '../errors'
@@ -22,6 +24,8 @@ type SettingsDialogProps = {
   open: boolean
   entries: Entry[]
   waitingItems: WaitingItem[]
+  reviewScope: ReviewScope
+  aiConversation: AiConversation
   onClose: () => void
   onKeyChanged: () => void
   onRestored: () => Promise<void>
@@ -31,6 +35,8 @@ export function SettingsDialog({
   open,
   entries,
   waitingItems,
+  reviewScope,
+  aiConversation,
   onClose,
   onKeyChanged,
   onRestored,
@@ -70,7 +76,7 @@ export function SettingsDialog({
     setBackupError('')
     setBackupNotice('')
     try {
-      downloadBackup(createBackup(entries, waitingItems))
+      downloadBackup(createBackup(entries, waitingItems, reviewScope, aiConversation))
       setBackupNotice(`已导出 ${backupFilename()}。API Key 不包含在备份中。`)
     } catch (error) {
       setBackupError(errorMessage(error, '导出失败，请重试'))
@@ -97,7 +103,12 @@ export function SettingsDialog({
     setImporting(true)
     setBackupError('')
     try {
-      await replaceEntriesFromBackup(pendingBackup.entries, pendingBackup.waitingItems)
+      await replaceEntriesFromBackup(
+        pendingBackup.entries,
+        pendingBackup.waitingItems,
+        pendingBackup.reviewScope,
+        pendingBackup.aiConversation,
+      )
       await onRestored()
       setPendingBackup(null)
       setBackupNotice('备份已恢复，API Key 保留不变。')
@@ -150,7 +161,7 @@ export function SettingsDialog({
       <section className="settings-section">
         <h3>本地备份</h3>
         <p className="settings-copy">
-          备份包含 {entries.length} 条词条、{waitingItems.length} 条待整理或历史记录。
+          备份包含 {entries.length} 条词条、{waitingItems.length} 条待整理或历史记录，以及复习状态和当前 AI 会话。
           清除浏览器站点数据或更换设备前，请先导出。
         </p>
         <div className="button-row">

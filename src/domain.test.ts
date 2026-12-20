@@ -7,6 +7,7 @@ import {
   getLibraryStats,
   normalizeEntry,
   normalizeEntryDraft,
+  migrateStoredEntry,
   searchEntries,
   sortEntries,
   splitSecondaryForms,
@@ -137,7 +138,7 @@ describe('library domain', () => {
     ).toThrow('冲突')
   })
 
-  it('keeps pattern slashes whole and preserves favorite state on edits', () => {
+  it('keeps pattern slashes whole and preserves review state on edits', () => {
     const splitPattern: EntryDraft = {
       kind: 'pattern',
       headword: '…をお勧め',
@@ -159,10 +160,26 @@ describe('library domain', () => {
     ).toBe('...をお勧め')
 
     const created = draftToEntry(patternDraft)
-    expect(created.favorite).toBe(false)
-    const favorited = { ...created, favorite: true }
-    const updated = draftToEntry({ ...patternDraft, meaning: '把B塞进A（更新）' }, favorited)
-    expect(updated).toMatchObject({ favorite: true, meaning: '把B塞进A（更新）' })
+    expect(created.review).toEqual({ level: 1, lastReviewedAt: null })
+    const reviewed = {
+      ...created,
+      review: { level: 0 as const, lastReviewedAt: '2026-12-20T00:00:00.000Z' },
+    }
+    const updated = draftToEntry({ ...patternDraft, meaning: '把B塞进A（更新）' }, reviewed)
+    expect(updated).toMatchObject({
+      review: reviewed.review,
+      meaning: '把B塞进A（更新）',
+    })
+
+    const { review: _review, ...legacyWithoutReview } = makeEntry(patternDraft, 'favorite')
+    expect(migrateStoredEntry({ ...legacyWithoutReview, favorite: true }).review).toEqual({
+      level: 0,
+      lastReviewedAt: null,
+    })
+    expect(migrateStoredEntry(legacyWithoutReview).review).toEqual({
+      level: 1,
+      lastReviewedAt: null,
+    })
 
     const legacy = makeEntry(splitPattern, 'legacy')
     expect(normalizeEntry(legacy)).toMatchObject({

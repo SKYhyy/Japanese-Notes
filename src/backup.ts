@@ -1,21 +1,33 @@
 import {
   BACKUP_FORMAT,
   BACKUP_VERSION,
-  backupSchema,
+  DEFAULT_REVIEW_SCOPE,
+  backupV1Schema,
+  backupV2Schema,
+  migrateStoredEntry,
   normalizeEntry,
   nowIso,
+  type AiConversation,
   type BackupData,
   type Entry,
+  type ReviewScope,
   type WaitingItem,
 } from './domain'
 
-export function createBackup(entries: Entry[], waitingItems: WaitingItem[]): BackupData {
-  return backupSchema.parse({
+export function createBackup(
+  entries: Entry[],
+  waitingItems: WaitingItem[],
+  reviewScope: ReviewScope = { ...DEFAULT_REVIEW_SCOPE },
+  aiConversation: AiConversation = { messages: [] },
+): BackupData {
+  return backupV2Schema.parse({
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt: nowIso(),
     entries: entries.map(normalizeEntry),
     waitingItems,
+    reviewScope,
+    aiConversation,
   })
 }
 
@@ -30,10 +42,22 @@ export function parseBackup(text: string) {
   } catch {
     throw new Error('这不是有效的 JSON 备份文件')
   }
-  const parsed = backupSchema.safeParse(raw)
-  if (!parsed.success) {
-    throw new Error('备份文件格式或版本不受支持')
+  const version = raw && typeof raw === 'object' ? (raw as { version?: unknown }).version : null
+  if (version === 1) {
+    const parsed = backupV1Schema.safeParse(raw)
+    if (!parsed.success) throw new Error('备份文件格式或版本不受支持')
+    return backupV2Schema.parse({
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      exportedAt: parsed.data.exportedAt,
+      entries: parsed.data.entries.map(migrateStoredEntry),
+      waitingItems: parsed.data.waitingItems,
+      reviewScope: { ...DEFAULT_REVIEW_SCOPE },
+      aiConversation: { messages: [] },
+    })
   }
+  const parsed = backupV2Schema.safeParse(raw)
+  if (!parsed.success) throw new Error('备份文件格式或版本不受支持')
   return {
     ...parsed.data,
     entries: parsed.data.entries.map(normalizeEntry),

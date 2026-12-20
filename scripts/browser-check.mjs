@@ -18,6 +18,7 @@ const context = await browser.newContext({
   isMobile: true,
   hasTouch: true,
   deviceScaleFactor: 1,
+  permissions: ['clipboard-read', 'clipboard-write'],
 })
 
 const aiBodies = []
@@ -69,9 +70,62 @@ await context.route('https://api.deepseek.com/chat/completions', async (route) =
   aiBodies.push(body)
   const system = body.messages?.[0]?.content ?? ''
   const user = body.messages?.[1]?.content ?? ''
+  const lastUser = body.messages?.at(-1)?.content ?? ''
   let content = '这是模拟的日语讲解。'
 
-  if (system.includes('你是一位严谨的日语家教')) {
+  if (system.includes('检索规划器')) {
+    const command = lastUser.split('\n本机直接匹配')[0] ?? lastUser
+    content = JSON.stringify({
+      mode: command.includes('删除') || command.includes('添加') ? 'edit' : 'answer',
+      lists: command.includes('明るい')
+        ? ['adjective']
+        : command.includes('删除')
+          ? ['verb']
+          : ['verb', 'noun', 'adjective', 'number', 'other', 'pattern'],
+      verbClasses: [],
+      transitivity: [],
+      adjectiveClasses: [],
+      terms:
+        command.includes('明るい')
+          ? ['明るい']
+          : command.includes('删除')
+            ? ['片付ける']
+            : ['__browser_mock__'],
+      match: 'any',
+      scanAll: false,
+    })
+  } else if (system.includes('个人日语词库的 AI 辅助助手')) {
+    const command = lastUser.split('\n\n本批词条')[0].replace('用户请求：', '')
+    const dataText = lastUser.match(/本批词条（\d+\/\d+）：\n([\s\S]+)$/)?.[1] ?? '[]'
+    const snapshot = JSON.parse(dataText)
+    if (command.includes('删除')) {
+      const target = snapshot.find((entry) => entry.headword === '片付ける')
+      content = JSON.stringify({
+        answer: '',
+        operations: [
+          { type: 'delete', id: target.id, reason: '按用户指令删除测试条目' },
+        ],
+      })
+    } else if (command.includes('明るい')) {
+      const target = snapshot.find((entry) => entry.headword === '明るい')
+      const after = { ...target }
+      delete after.id
+      after.meaning = after.meaning.includes('清晰') ? after.meaning : `${after.meaning}/清晰`
+      content = JSON.stringify({
+        answer: '',
+        operations: [
+          {
+            type: 'update',
+            id: target.id,
+            after,
+            reason: '补充中文释义',
+          },
+        ],
+      })
+    } else {
+      content = JSON.stringify({ answer: '这是模拟的词库回答。', operations: [] })
+    }
+  } else if (system.includes('你是一位严谨的日语家教')) {
     content =
       '## 结构分析\n\n- **名词 + 助词**\n- 语法：这里使用固定搭配。\n\n| 部分 | 作用 |\n| --- | --- |\n| ここの机 | “这里的桌子”。ここ＋の修饰机 |\n| は | 提示主题。这里的主题在逻辑上是动词使う的宾语 |\n\n> 把行李装进包里。'
   } else if (system.includes('根据原始语料及已有问答')) {
@@ -275,14 +329,16 @@ const secondVerb = await page.locator('.library-detail .entry-row').nth(1).inner
 if (!firstVerb.includes('来る') || !secondVerb.includes('する')) {
   throw new Error('Long-press order did not persist')
 }
-await page.getByRole('button', { name: '标记为不太熟收藏：来る' }).click()
-await page.getByRole('button', { name: '取消不太熟收藏：来る' }).waitFor()
+await page.getByRole('button', { name: '不太熟：来る' }).click()
+await page.getByRole('button', { name: '不熟：来る' }).waitFor()
 await page.reload({ waitUntil: 'domcontentloaded' })
 await page.getByRole('heading', { name: '词库' }).waitFor()
 await page.getByRole('button', { name: /動詞/ }).click()
-await page.getByRole('button', { name: '取消不太熟收藏：来る' }).waitFor()
-await page.getByRole('button', { name: '取消不太熟收藏：来る' }).click()
-await page.getByRole('button', { name: '标记为不太熟收藏：来る' }).waitFor()
+await page.getByRole('button', { name: '不熟：来る' }).waitFor()
+await page.getByRole('button', { name: '不熟：来る' }).click()
+await page.getByRole('button', { name: '不太熟：来る' }).click()
+await page.getByRole('button', { name: '熟悉：来る' }).click()
+await page.getByRole('button', { name: '不太熟：来る' }).click()
 await page.getByRole('button', { name: '返回词库' }).click()
 
 await page.getByRole('button', { name: /数詞/ }).click()
@@ -350,6 +406,77 @@ await page.getByLabel('搜索全部词条').fill('かたづける')
 await page.locator('.entry-main').filter({ hasText: '片付ける' }).waitFor()
 await page.getByLabel('搜索全部词条').fill('')
 
+const bottomTabs = await page.locator('.bottom-nav button span').allTextContents()
+if (JSON.stringify(bottomTabs) !== JSON.stringify(['词库', '复习', '待整理', 'AI 辅助'])) {
+  throw new Error(`Unexpected bottom navigation: ${JSON.stringify(bottomTabs)}`)
+}
+await page.getByRole('button', { name: '复习', exact: true }).click()
+await page.getByRole('heading', { name: '复习' }).waitFor()
+const flashcard = page.locator('.flashcard')
+await flashcard.waitFor()
+const flashcardCategory = await flashcard.locator('.flashcard-list-label').innerText()
+if (!['動詞', '名詞', '形容詞', '数詞', '他', '文型'].includes(flashcardCategory)) {
+  throw new Error(`Unexpected flashcard category: ${flashcardCategory}`)
+}
+const promptBeforeReveal = await flashcard.innerText()
+await flashcard.click()
+await page.locator('.flashcard.is-revealed').waitFor()
+if ((await flashcard.innerText()) === promptBeforeReveal) {
+  throw new Error('Tapping the flashcard did not toggle its answer')
+}
+await flashcard.click()
+await page.locator('.flashcard.is-revealed').waitFor({ state: 'detached' })
+const cardBox = await flashcard.boundingBox()
+if (!cardBox) throw new Error('Flashcard was not measurable')
+await cdp.send('Input.dispatchTouchEvent', {
+  type: 'touchStart',
+  touchPoints: [{ x: cardBox.x + cardBox.width / 2, y: cardBox.y + cardBox.height / 2, id: 4 }],
+})
+for (let step = 1; step <= 5; step += 1) {
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [
+      {
+        x: cardBox.x + cardBox.width / 2 + (150 * step) / 5,
+        y: cardBox.y + cardBox.height / 2,
+        id: 4,
+      },
+    ],
+  })
+}
+await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+await page.waitForTimeout(260)
+await page.getByRole('button', { name: '复习范围' }).click()
+const reviewDialog = page.getByRole('dialog', { name: '复习范围' })
+const directionOption = reviewDialog.locator('.direction-switch label').filter({ hasText: '日 → 中' })
+await directionOption.click()
+await page.waitForFunction(
+  () =>
+    [...document.querySelectorAll('.direction-switch label')].some(
+      (label) => label.textContent?.includes('日 → 中') && label.querySelector('input')?.checked,
+    ),
+)
+const familiarOption = reviewDialog.locator('.scope-option').filter({ hasText: /^熟悉$/ })
+await familiarOption.click()
+await page.waitForFunction(
+  () =>
+    ![...document.querySelectorAll('.scope-option')].find(
+      (label) => label.textContent?.trim() === '熟悉',
+    )?.querySelector('input')?.checked,
+)
+await familiarOption.click()
+await page.waitForFunction(
+  () =>
+    [...document.querySelectorAll('.scope-option')].find(
+      (label) => label.textContent?.trim() === '熟悉',
+    )?.querySelector('input')?.checked,
+)
+await reviewDialog.getByRole('button', { name: '关闭' }).click()
+await page.screenshot({ path: `${outputDir}/review-390.png`, fullPage: false })
+if ((await page.locator('.bottom-nav button span').allTextContents()).length !== 4) {
+  throw new Error('Review navigation lost a bottom tab')
+}
+
 await page.getByRole('button', { name: /待整理/ }).click()
 if ((await page.getByText('先收下来，稍后慢慢整理').count()) !== 0) {
   throw new Error('Waiting eyebrow copy should be removed')
@@ -389,14 +516,14 @@ await page.getByRole('button', { name: /動詞/ }).click()
 await page.locator('.entry-main').filter({ hasText: '片付ける' }).waitFor()
 await page.screenshot({ path: `${outputDir}/offline-detail-390.png`, fullPage: false })
 await page.getByRole('button', { name: '返回词库' }).click()
+await page.getByRole('button', { name: '复习', exact: true }).click()
+await page.locator('.flashcard').waitFor()
+await page.locator('.flashcard').click()
+await page.locator('.flashcard.is-revealed').waitFor()
 await page.evaluate(() => window.dispatchEvent(new Event('offline')))
-await page.getByRole('button', { name: /AI 管理/ }).click()
-if (!(await page.getByText('当前离线').first().isVisible())) {
-  const diagnostic = await page.evaluate(() => ({
-    onLine: navigator.onLine,
-    main: document.querySelector('main')?.textContent?.slice(0, 180),
-  }))
-  throw new Error(`Offline state was not shown in AI view: ${JSON.stringify(diagnostic)}`)
+await page.getByRole('button', { name: 'AI 辅助' }).click()
+if (!(await page.getByRole('button', { name: '发送' }).isDisabled())) {
+  throw new Error('Offline AI send button was not disabled')
 }
 await context.setOffline(false)
 await page.evaluate(() => window.dispatchEvent(new Event('online')))
@@ -421,7 +548,7 @@ await page.getByText('¥88.88').waitFor()
 if (balanceRequests < 1) throw new Error('DeepSeek balance endpoint was not requested')
 if (
   (await page.getByText('DeepSeek V4.1 Flash · 推理强度：中等').count()) !== 0 ||
-  (await page.getByLabel('输入管理词库的指令').count()) !== 1
+  (await page.getByLabel('输入问题或词库指令').count()) !== 1
 ) {
   throw new Error('AI heading or command label is incorrect')
 }
@@ -432,7 +559,7 @@ if (
 ) {
   throw new Error('Removed AI helper copy is still visible')
 }
-await expectNoPlaceholder(page.getByLabel('输入管理词库的指令'), 'AI management command')
+await expectNoPlaceholder(page.getByLabel('输入问题或词库指令'), 'AI assistant command')
 
 await page.getByRole('button', { name: /待整理/ }).click()
 await page.getByLabel('添加语料').fill('片付ける')
@@ -506,13 +633,18 @@ await page.getByRole('button', { name: '保存条目' }).click()
 await page.locator('.entry-row').filter({ hasText: '検証名詞' }).waitFor()
 await page.getByRole('button', { name: '返回词库' }).click()
 
-await page.getByRole('button', { name: /AI 管理/ }).click()
-await page.getByLabel('输入管理词库的指令').fill('给明るい添加清晰的中文释义')
-await page.getByRole('button', { name: '生成修改草案' }).click()
-await page.getByRole('heading', { name: '修改草案' }).waitFor()
-await page.screenshot({ path: `${outputDir}/ai-manage-390.png`, fullPage: true })
-await page.getByRole('button', { name: '应用选中的修改（1）' }).click()
-await page.getByText('已应用 1 项修改。').waitFor()
+await page.getByRole('button', { name: 'AI 辅助' }).click()
+await page.getByLabel('输入问题或词库指令').fill('给明るい添加清晰的中文释义')
+await page.getByRole('button', { name: '发送' }).click()
+await page.locator('.assistant-draft').waitFor()
+await page.locator('.assistant-message.is-assistant').last().click({ button: 'right' })
+const copiedAssistant = await page.evaluate(() => navigator.clipboard.readText())
+if (!copiedAssistant.includes('修改草案')) {
+  throw new Error('Right-click did not copy the assistant message source')
+}
+await page.screenshot({ path: `${outputDir}/ai-assistant-390.png`, fullPage: true })
+await page.getByRole('button', { name: '应用（1）' }).click()
+await page.locator('.draft-status').filter({ hasText: '已应用 1 项' }).waitFor()
 await page.getByRole('button', { name: /词库/ }).click()
 await page.getByLabel('搜索全部词条').fill('明るい')
 const brightRow = page.locator('.entry-row').filter({ hasText: '明るい' })
@@ -521,7 +653,7 @@ if (!(await brightRow.innerText()).includes('清晰')) {
   throw new Error('Natural-language AI update did not reach the library')
 }
 await page.getByLabel('搜索全部词条').fill('')
-await page.getByRole('button', { name: /AI 管理/ }).click()
+await page.getByRole('button', { name: 'AI 辅助' }).click()
 
 await page.getByRole('button', { name: '打开设置与备份' }).click()
 const downloadPromise = page.waitForEvent('download')
@@ -535,11 +667,16 @@ if (backupBuffer.toString('utf8').includes('sk-browser-test')) {
 }
 await page.getByRole('button', { name: '关闭' }).click()
 
-await page.getByLabel('输入管理词库的指令').fill('删除片付ける')
-await page.getByRole('button', { name: '生成修改草案' }).click()
+await page.getByLabel('输入问题或词库指令').fill('删除片付ける')
+await page.getByRole('button', { name: '发送' }).click()
 await page.getByRole('button', { name: '检查并删除（1）' }).click()
 await page.getByRole('button', { name: '确认删除并应用' }).click()
-await page.getByText('已应用 1 项修改。').waitFor()
+await page.waitForFunction(
+  () =>
+    [...document.querySelectorAll('.draft-status')].filter((node) =>
+      node.textContent?.includes('已应用 1 项'),
+    ).length === 2,
+)
 
 await page.getByRole('button', { name: '打开设置与备份' }).click()
 await page.locator('input[type="file"]').setInputFiles({
@@ -553,6 +690,25 @@ await page.getByRole('button', { name: /词库/ }).click()
 await page.getByRole('button', { name: /動詞/ }).click()
 await page.locator('.entry-main').filter({ hasText: '片付ける' }).waitFor()
 await page.getByRole('button', { name: '返回词库' }).click()
+
+await page.getByRole('button', { name: 'AI 辅助' }).click()
+await page.getByRole('button', { name: '新会话' }).click()
+const newChatDialog = page.getByRole('dialog', { name: '新会话' })
+const markdownDownloadPromise = page.waitForEvent('download')
+await newChatDialog.getByRole('button', { name: '仅导出 Markdown' }).click()
+const markdownDownload = await markdownDownloadPromise
+const markdownPath = await markdownDownload.path()
+if (!markdownPath) throw new Error('AI conversation Markdown was not downloaded')
+const exportedMarkdown = await readFile(markdownPath, 'utf8')
+if (
+  !exportedMarkdown.includes('# 日本語ノート AI 辅助会话') ||
+  !exportedMarkdown.includes('明るい') ||
+  exportedMarkdown.includes('sk-browser-test')
+) {
+  throw new Error('Exported AI conversation Markdown is incorrect')
+}
+await newChatDialog.getByRole('button', { name: '直接开始' }).click()
+await page.waitForFunction(() => document.querySelectorAll('.assistant-message').length === 0)
 
 if (
   !aiBodies.length ||
@@ -570,6 +726,14 @@ const overflow320 = await page.evaluate(
 )
 if (overflow320) throw new Error('Horizontal overflow at 320px')
 await page.screenshot({ path: `${outputDir}/home-320.png`, fullPage: true })
+await page.getByRole('button', { name: '复习', exact: true }).click()
+if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) {
+  throw new Error('Horizontal overflow in review at 320px')
+}
+await page.getByRole('button', { name: 'AI 辅助' }).click()
+if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) {
+  throw new Error('Horizontal overflow in AI assistant at 320px')
+}
 
 const desktop = await browser.newContext({ viewport: { width: 1280, height: 900 } })
 const desktopPage = await desktop.newPage()
@@ -621,7 +785,9 @@ console.log(
       historyBackStaysInApp: true,
       compactUiCopy: true,
       noNonSearchPlaceholders: true,
-      favoriteToggle: true,
+      threeLevelReview: true,
+      flashcardRevealAndSwipe: true,
+      reviewScopeSettings: true,
       patternWholeHeadword: true,
       markdownRendered: true,
       markdownTable: true,
@@ -634,6 +800,7 @@ console.log(
       manualWaitingOrganize: true,
       aiWordRecognition: true,
       aiGlobalEditAndDelete: true,
+      aiConversationCopyAndMarkdownExport: true,
       aiRequestCount: aiBodies.length,
       backupDownloadAndRestore: true,
       serviceWorkerActive,

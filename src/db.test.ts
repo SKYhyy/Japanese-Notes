@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   addWaitingItem,
   applyEntryOperations,
+  applyEntryOperationsIfUnchanged,
   discardWaitingItem,
   finalizeWaitingItem,
   listEntries,
@@ -80,6 +81,18 @@ describe('IndexedDB repository', () => {
     expect(entries.find((entry) => entry.id === 'verb')?.meaning).toBe('整理')
   })
 
+  it('aborts an assistant draft transaction when a target changed', async () => {
+    const verb = makeEntry(cleanupDraft, 'verb')
+    await putEntry(verb)
+    const applied = await applyEntryOperationsIfUnchanged(
+      [{ ...verb, meaning: '新释义' }],
+      [],
+      { verb: 'stale-timestamp' },
+    )
+    expect(applied).toBe(false)
+    expect((await listEntries())[0]?.meaning).toBe(verb.meaning)
+  })
+
   it('persists manual ordering and rejects mixing lists', async () => {
     const first = makeEntry(cleanupDraft, 'first', 0)
     const second = makeEntry(cleanupDraft, 'second', 1)
@@ -118,7 +131,7 @@ describe('IndexedDB repository', () => {
     expect(await listEntries()).toHaveLength(2)
   })
 
-  it('normalizes pattern headwords and persists favorite state', async () => {
+  it('normalizes pattern headwords and persists three-level review state', async () => {
     const legacy = makeEntry(
       {
         kind: 'pattern',
@@ -136,7 +149,13 @@ describe('IndexedDB repository', () => {
       secondaryForms: [],
     })
 
-    await putEntry({ ...stored!, favorite: true })
-    expect((await listEntries())[0]?.favorite).toBe(true)
+    await putEntry({
+      ...stored!,
+      review: { level: 0, lastReviewedAt: '2026-12-20T00:00:00.000Z' },
+    })
+    expect((await listEntries())[0]?.review).toEqual({
+      level: 0,
+      lastReviewedAt: '2026-12-20T00:00:00.000Z',
+    })
   })
 })

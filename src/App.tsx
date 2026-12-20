@@ -1,20 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  getAiConversation,
+  getReviewScope,
   listEntries,
   listWaitingItems,
   normalizeStoredPatterns,
+  putAiConversation,
   putEntry,
+  putReviewScope,
   removeEntry,
   reorderEntries,
   seedVocabularyIfNeeded,
 } from './db'
 import {
+  DEFAULT_REVIEW_SCOPE,
   LIBRARY_LISTS,
   draftToEntry,
   nowIso,
+  type AiConversation,
   type Entry,
   type EntryDraft,
   type LibraryList,
+  type ReviewLevel,
+  type ReviewScope,
   type WaitingItem,
 } from './domain'
 import { errorMessage } from './errors'
@@ -22,14 +30,22 @@ import { getApiKey } from './settings'
 import { INITIAL_VOCABULARY, INITIAL_VOCABULARY_SEED } from './seedData'
 import { useDeepSeekBalance } from './useDeepSeekBalance'
 import { useInstallPrompt } from './useInstallPrompt'
-import { AiManageView } from './components/AiManageView'
+import { AiAssistantView } from './components/AiAssistantView'
 import { EntryEditor } from './components/EntryEditor'
-import { BookIcon, GearIcon, InstallIcon, SparkIcon, TrayIcon } from './components/Icons'
+import {
+  BookIcon,
+  GearIcon,
+  InstallIcon,
+  ReviewIcon,
+  SparkIcon,
+  TrayIcon,
+} from './components/Icons'
 import { LibraryView } from './components/LibraryView'
+import { ReviewView } from './components/ReviewView'
 import { SettingsDialog } from './components/SettingsDialog'
 import { WaitingView } from './components/WaitingView'
 
-type Tab = 'library' | 'waiting' | 'ai'
+type Tab = 'library' | 'review' | 'waiting' | 'ai'
 
 type EditorState = {
   entry?: Entry
@@ -57,12 +73,19 @@ function useOnlineStatus() {
 export default function App() {
   const [entries, setEntries] = useState<Entry[]>([])
   const [waitingItems, setWaitingItems] = useState<WaitingItem[]>([])
+  const [reviewScope, setReviewScope] = useState<ReviewScope>({
+    ...DEFAULT_REVIEW_SCOPE,
+    lists: [...DEFAULT_REVIEW_SCOPE.lists],
+    buckets: [...DEFAULT_REVIEW_SCOPE.buckets],
+  })
+  const [aiConversation, setAiConversation] = useState<AiConversation>({ messages: [] })
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [tab, setTab] = useState<Tab>('library')
   const [selectedList, setSelectedList] = useState<LibraryList | null>(null)
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [restoreVersion, setRestoreVersion] = useState(0)
   const [apiKey, setApiKey] = useState(getApiKey)
   const selectedListRef = useRef<LibraryList | null>(null)
   const pendingNavigationRef = useRef<
@@ -74,12 +97,16 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [nextEntries, nextWaiting] = await Promise.all([
+      const [nextEntries, nextWaiting, nextScope, nextConversation] = await Promise.all([
         listEntries(),
         listWaitingItems(),
+        getReviewScope(),
+        getAiConversation(),
       ])
       setEntries(nextEntries)
       setWaitingItems(nextWaiting)
+      setReviewScope(nextScope)
+      setAiConversation(nextConversation)
       setLoadError('')
     } catch (error) {
       setLoadError(errorMessage(error, '读取本地数据失败'))
@@ -91,13 +118,20 @@ export default function App() {
     const load = async () => {
       await normalizeStoredPatterns()
       await seedVocabularyIfNeeded(INITIAL_VOCABULARY, INITIAL_VOCABULARY_SEED)
-      return Promise.all([listEntries(), listWaitingItems()])
+      return Promise.all([
+        listEntries(),
+        listWaitingItems(),
+        getReviewScope(),
+        getAiConversation(),
+      ])
     }
     load()
-      .then(([nextEntries, nextWaiting]) => {
+      .then(([nextEntries, nextWaiting, nextScope, nextConversation]) => {
         if (!active) return
         setEntries(nextEntries)
         setWaitingItems(nextWaiting)
+        setReviewScope(nextScope)
+        setAiConversation(nextConversation)
       })
       .catch((error) => {
         if (active) setLoadError(errorMessage(error, '读取本地数据失败'))
@@ -168,13 +202,28 @@ export default function App() {
     await refresh()
   }
 
-  const handleToggleFavorite = async (entry: Entry) => {
+  const handleChangeReview = async (entry: Entry, level: ReviewLevel) => {
     await putEntry({
       ...entry,
-      favorite: !entry.favorite,
+      review: { ...entry.review, level },
       updatedAt: nowIso(),
     })
     await refresh()
+  }
+
+  const handleReviewCard = async (entry: Entry) => {
+    await putEntry(entry)
+    await refresh()
+  }
+
+  const handleReviewScopeChange = async (scope: ReviewScope) => {
+    const saved = await putReviewScope(scope)
+    setReviewScope(saved)
+  }
+
+  const handleConversationChange = async (conversation: AiConversation) => {
+    const saved = await putAiConversation(conversation)
+    setAiConversation(saved)
   }
 
   const handleSelectList = (list: LibraryList | null) => {
@@ -264,7 +313,7 @@ export default function App() {
                 onSelectList={handleSelectList}
                 onEdit={(entry) => setEditor({ entry })}
                 onReorder={handleReorder}
-                onToggleFavorite={handleToggleFavorite}
+                onChangeReview={handleChangeReview}
                 onAdd={(list) =>
                   setEditor({
                     defaultList: list,
@@ -273,6 +322,14 @@ export default function App() {
                 }
               />
             )}
+            <div hidden={tab !== 'review'}>
+              <ReviewView
+                entries={entries}
+                scope={reviewScope}
+                onScopeChange={handleReviewScopeChange}
+                onReview={handleReviewCard}
+              />
+            </div>
             {tab === 'waiting' && (
               <WaitingView
                 items={waitingItems}
@@ -282,16 +339,19 @@ export default function App() {
                 onOpenSettings={() => setSettingsOpen(true)}
               />
             )}
-            {tab === 'ai' && (
-              <AiManageView
+            <div hidden={tab !== 'ai'}>
+              <AiAssistantView
+                key={restoreVersion}
                 entries={entries}
+                conversation={aiConversation}
                 apiKey={apiKey}
                 online={online}
                 balance={deepSeekBalance}
+                onConversationChange={handleConversationChange}
                 onChanged={refresh}
                 onOpenSettings={() => setSettingsOpen(true)}
               />
-            )}
+            </div>
           </>
         )}
       </main>
@@ -305,6 +365,15 @@ export default function App() {
         >
           <BookIcon />
           <span>词库</span>
+        </button>
+        <button
+          type="button"
+          className={tab === 'review' ? 'is-active' : ''}
+          aria-current={tab === 'review' ? 'page' : undefined}
+          onClick={() => handleTabChange('review')}
+        >
+          <ReviewIcon />
+          <span>复习</span>
         </button>
         <button
           type="button"
@@ -325,7 +394,7 @@ export default function App() {
           onClick={() => handleTabChange('ai')}
         >
           <SparkIcon />
-          <span>AI 管理</span>
+          <span>AI 辅助</span>
         </button>
       </nav>
 
@@ -345,10 +414,13 @@ export default function App() {
         open={settingsOpen}
         entries={entries}
         waitingItems={waitingItems}
+        reviewScope={reviewScope}
+        aiConversation={aiConversation}
         onClose={() => setSettingsOpen(false)}
         onKeyChanged={() => setApiKey(getApiKey())}
         onRestored={async () => {
           if (selectedListRef.current) handleSelectList(null)
+          setRestoreVersion((value) => value + 1)
           await refresh()
         }}
       />

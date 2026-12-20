@@ -12,12 +12,18 @@ export const LIBRARY_LISTS = [
 export const VERB_CLASSES = ['一段', '五段', 'カ变', 'サ变'] as const
 export const TRANSITIVITIES = ['自', '他', '自他'] as const
 export const ADJECTIVE_CLASSES = ['い', 'な'] as const
+export const REVIEW_LEVELS = [0, 1, 2] as const
+export const REVIEW_BUCKETS = ['new', 'unfamiliar', 'somewhat', 'familiar'] as const
+export const REVIEW_DIRECTIONS = ['zh-ja', 'ja-zh'] as const
 
 export type WordCategory = (typeof WORD_CATEGORIES)[number]
 export type LibraryList = (typeof LIBRARY_LISTS)[number]
 export type VerbClass = (typeof VERB_CLASSES)[number]
 export type Transitivity = (typeof TRANSITIVITIES)[number]
 export type AdjectiveClass = (typeof ADJECTIVE_CLASSES)[number]
+export type ReviewLevel = (typeof REVIEW_LEVELS)[number]
+export type ReviewBucket = (typeof REVIEW_BUCKETS)[number]
+export type ReviewDirection = (typeof REVIEW_DIRECTIONS)[number]
 
 export const LIST_META: Record<
   LibraryList,
@@ -43,12 +49,26 @@ const draftCore = {
   meaning,
 }
 
+export const reviewStateSchema = z
+  .object({
+    level: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+    lastReviewedAt: timestamp.nullable(),
+  })
+  .strict()
+
+export type ReviewState = z.infer<typeof reviewStateSchema>
+
+export const DEFAULT_REVIEW_STATE: ReviewState = {
+  level: 1,
+  lastReviewedAt: null,
+}
+
 const entryMeta = {
   id: z.string().min(1),
   createdAt: timestamp,
   updatedAt: timestamp,
   position: z.number().int().nonnegative().optional(),
-  favorite: z.boolean().optional(),
+  review: reviewStateSchema,
 }
 
 const verbDraftShape = {
@@ -120,6 +140,28 @@ export type WordEntry = z.infer<typeof wordEntrySchema>
 export type PatternEntry = z.infer<typeof patternEntrySchema>
 export type Entry = z.infer<typeof entrySchema>
 
+const legacyEntryMeta = {
+  id: z.string().min(1),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+  position: z.number().int().nonnegative().optional(),
+  favorite: z.boolean().optional(),
+  review: reviewStateSchema.optional(),
+}
+
+const legacyWordEntrySchema = z.discriminatedUnion('category', [
+  z.object({ ...verbDraftShape, ...legacyEntryMeta }).strict(),
+  z.object({ ...adjectiveDraftShape, ...legacyEntryMeta }).strict(),
+  z.object({ ...nounDraftShape, ...legacyEntryMeta }).strict(),
+  z.object({ ...otherDraftShape, ...legacyEntryMeta }).strict(),
+  z.object({ ...numberDraftShape, ...legacyEntryMeta }).strict(),
+])
+
+const legacyEntrySchema = z.union([
+  legacyWordEntrySchema,
+  z.object({ ...patternDraftShape, ...legacyEntryMeta }).strict(),
+])
+
 export const chatMessageSchema = z
   .object({
     id: z.string().min(1),
@@ -144,20 +186,63 @@ export const waitingItemSchema = z
 export type ChatMessage = z.infer<typeof chatMessageSchema>
 export type WaitingItem = z.infer<typeof waitingItemSchema>
 
-export const BACKUP_FORMAT = 'japanese-notes-backup'
-export const BACKUP_VERSION = 1
+export const reviewScopeSchema = z
+  .object({
+    lists: z.array(z.enum(LIBRARY_LISTS)),
+    buckets: z.array(z.enum(REVIEW_BUCKETS)),
+    direction: z.enum(REVIEW_DIRECTIONS),
+  })
+  .strict()
 
-export const backupSchema = z
+export type ReviewScope = z.infer<typeof reviewScopeSchema>
+
+export const DEFAULT_REVIEW_SCOPE: ReviewScope = {
+  lists: [...LIBRARY_LISTS],
+  buckets: [...REVIEW_BUCKETS],
+  direction: 'zh-ja',
+}
+
+export const aiMessageSchema = chatMessageSchema
+  .extend({
+    referencedEntryIds: z.array(z.string().min(1)).max(20).optional(),
+  })
+  .strict()
+
+export const aiConversationSchema = z
+  .object({
+    messages: z.array(aiMessageSchema).max(5000),
+  })
+  .strict()
+
+export type AiMessage = z.infer<typeof aiMessageSchema>
+export type AiConversation = z.infer<typeof aiConversationSchema>
+
+export const BACKUP_FORMAT = 'japanese-notes-backup'
+export const BACKUP_VERSION = 2
+
+export const backupV2Schema = z
   .object({
     format: z.literal(BACKUP_FORMAT),
     version: z.literal(BACKUP_VERSION),
     exportedAt: timestamp,
     entries: z.array(entrySchema),
     waitingItems: z.array(waitingItemSchema),
+    reviewScope: reviewScopeSchema,
+    aiConversation: aiConversationSchema,
   })
   .strict()
 
-export type BackupData = z.infer<typeof backupSchema>
+export type BackupData = z.infer<typeof backupV2Schema>
+
+export const backupV1Schema = z
+  .object({
+    format: z.literal(BACKUP_FORMAT),
+    version: z.literal(1),
+    exportedAt: timestamp,
+    entries: z.array(z.unknown()),
+    waitingItems: z.array(waitingItemSchema),
+  })
+  .passthrough()
 
 export const aiExtractionResponseSchema = z
   .object({
@@ -173,42 +258,38 @@ export const aiWordRecognitionResponseSchema = z
 
 const aiReason = text.max(500).optional()
 
+export const aiGlobalOperationSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('create'),
+      entry: entryDraftSchema,
+      reason: aiReason,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('update'),
+      id: z.string().min(1),
+      after: entryDraftSchema,
+      reason: aiReason,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('delete'),
+      id: z.string().min(1),
+      reason: aiReason,
+    })
+    .strict(),
+])
+
 export const aiGlobalResponseSchema = z
   .object({
-    operations: z
-      .array(
-        z.discriminatedUnion('type', [
-          z
-            .object({
-              type: z.literal('create'),
-              entry: entryDraftSchema,
-              reason: aiReason,
-            })
-            .strict(),
-          z
-            .object({
-              type: z.literal('update'),
-              id: z.string().min(1),
-              after: entryDraftSchema,
-              reason: aiReason,
-            })
-            .strict(),
-          z
-            .object({
-              type: z.literal('delete'),
-              id: z.string().min(1),
-              reason: aiReason,
-            })
-            .strict(),
-        ]),
-      )
-      .max(5000),
+    operations: z.array(aiGlobalOperationSchema).max(5000),
   })
   .strict()
 
-export type AiGlobalOperation = z.infer<
-  typeof aiGlobalResponseSchema
->['operations'][number]
+export type AiGlobalOperation = z.infer<typeof aiGlobalOperationSchema>
 
 export function newId() {
   return crypto.randomUUID()
@@ -276,7 +357,7 @@ export function draftToEntry(draft: EntryDraft, existing?: Entry): Entry {
     createdAt: existing?.createdAt ?? stamp,
     updatedAt: stamp,
     position: sameList ? existingPosition : Date.now(),
-    favorite: existing?.favorite ?? false,
+    review: existing?.review ?? { ...DEFAULT_REVIEW_STATE },
   })
 }
 
@@ -314,6 +395,20 @@ export function normalizeEntry(entry: Entry): Entry {
     ...entry,
     ...normalized,
   }
+}
+
+export function migrateStoredEntry(value: unknown): Entry {
+  const legacy = legacyEntrySchema.parse(value)
+  const { favorite, review, ...rest } = legacy
+  return normalizeEntry(
+    entrySchema.parse({
+      ...rest,
+      review: review ?? {
+        level: favorite ? 0 : 1,
+        lastReviewedAt: null,
+      },
+    }),
+  )
 }
 
 export function splitSecondaryForms(value: string) {
