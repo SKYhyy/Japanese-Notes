@@ -167,9 +167,9 @@ export function StarIcon({
   return (
     <IconBase
       {...props}
-      strokeWidth={level === 0 ? 1.45 : level === 1 ? 2.2 : 1.8}
+      strokeWidth={level === 0 ? 1.8 : level === 1 ? 2.2 : 1.45}
       fill={
-        level === 2
+        level === 0
           ? 'currentColor'
           : level === 1
             ? 'rgba(216, 117, 80, 0.34)'

@@ -344,6 +344,7 @@ function ReviewScopeForm({
 }) {
   const [error, setError] = useState('')
   const [tuningError, setTuningError] = useState('')
+  const [localScope, setLocalScope] = useState(scope)
   const [weightDraft, setWeightDraft] = useState(
     scope.tuning.weights.map((value) => String(value)),
   )
@@ -355,25 +356,12 @@ function ReviewScopeForm({
   const scopeRef = useRef(scope)
   const updateQueueRef = useRef<Promise<unknown>>(Promise.resolve())
 
-  useEffect(() => {
-    scopeRef.current = scope
-    setWeightDraft(scope.tuning.weights.map((value) => String(value)))
-    setIntervalDraft([
-      String(scope.tuning.cooldown),
-      String(scope.tuning.earlyGaps[0]),
-      String(scope.tuning.earlyGaps[1]),
-    ])
-  }, [scope.tuning])
-
-  useEffect(() => {
-    scopeRef.current = scope
-  }, [scope])
-
   const update = (
     next: ReviewScope | ((current: ReviewScope) => ReviewScope),
   ) => {
     const resolved = typeof next === 'function' ? next(scopeRef.current) : next
     scopeRef.current = resolved
+    setLocalScope(resolved)
     setError('')
     const operation = updateQueueRef.current.then(() => onChange(resolved))
     updateQueueRef.current = operation.catch(() => undefined)
@@ -469,7 +457,7 @@ function ReviewScopeForm({
             <label key={list} className="scope-option">
               <input
                 type="checkbox"
-                checked={scope.lists.includes(list)}
+                checked={localScope.lists.includes(list)}
                 onChange={() => toggleList(list)}
               />
               <span>{LIST_META[list].label}</span>
@@ -484,7 +472,7 @@ function ReviewScopeForm({
             <label key={bucket} className="scope-option">
               <input
                 type="checkbox"
-                checked={scope.buckets.includes(bucket)}
+                checked={localScope.buckets.includes(bucket)}
                 onChange={() => toggleBucket(bucket)}
               />
               <span>{REVIEW_BUCKET_LABELS[bucket]}</span>
@@ -505,7 +493,7 @@ function ReviewScopeForm({
               <input
                 type="radio"
                 name="review-direction"
-                checked={scope.direction === direction}
+                checked={localScope.direction === direction}
                 onChange={() =>
                   void update((current) => ({ ...current, direction }))
                 }

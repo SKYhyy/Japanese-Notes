@@ -576,7 +576,7 @@ textarea::placeholder {
 }
 
 .favorite-button.is-level-0 {
-  color: #737b75;
+  color: #e58561;
 }
 
 .favorite-button.is-level-1 {
@@ -584,7 +584,7 @@ textarea::placeholder {
 }
 
 .favorite-button.is-level-2 {
-  color: #e58561;
+  color: #737b75;
 }
 
 .favorite-button svg {

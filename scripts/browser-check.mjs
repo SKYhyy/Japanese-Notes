@@ -215,6 +215,15 @@ async function expectNoPlaceholder(locator, label) {
     throw new Error(`${label} should not have a placeholder`)
   }
 }
+async function expectStarStyle(locator, color, fill) {
+  const style = await locator.evaluate((element) => ({
+    color: getComputedStyle(element).color,
+    fill: element.querySelector('svg')?.getAttribute('fill'),
+  }))
+  if (style.color !== color || style.fill !== fill) {
+    throw new Error(`Unexpected star style: ${JSON.stringify(style)}`)
+  }
+}
 
 await page.goto(baseUrl, { waitUntil: 'networkidle' })
 await page.getByRole('heading', { name: '词库' }).waitFor()
@@ -330,14 +339,22 @@ if (!firstVerb.includes('来る') || !secondVerb.includes('する')) {
   throw new Error('Long-press order did not persist')
 }
 await page.getByRole('button', { name: '不太熟：来る' }).click()
-await page.getByRole('button', { name: '不熟：来る' }).waitFor()
+const unfamiliarStar = page.getByRole('button', { name: '不熟：来る' })
+await unfamiliarStar.waitFor()
+await expectStarStyle(unfamiliarStar, 'rgb(229, 133, 97)', 'currentColor')
 await page.reload({ waitUntil: 'domcontentloaded' })
 await page.getByRole('heading', { name: '词库' }).waitFor()
 await page.getByRole('button', { name: /動詞/ }).click()
-await page.getByRole('button', { name: '不熟：来る' }).waitFor()
-await page.getByRole('button', { name: '不熟：来る' }).click()
-await page.getByRole('button', { name: '不太熟：来る' }).click()
-await page.getByRole('button', { name: '熟悉：来る' }).click()
+await unfamiliarStar.waitFor()
+await unfamiliarStar.click()
+const somewhatStar = page.getByRole('button', { name: '不太熟：来る' })
+await somewhatStar.waitFor()
+await expectStarStyle(somewhatStar, 'rgb(237, 147, 111)', 'rgba(216, 117, 80, 0.34)')
+await somewhatStar.click()
+const familiarStar = page.getByRole('button', { name: '熟悉：来る' })
+await familiarStar.waitFor()
+await expectStarStyle(familiarStar, 'rgb(115, 123, 117)', 'none')
+await familiarStar.click()
 await page.getByRole('button', { name: '不太熟：来る' }).click()
 await page.getByRole('button', { name: '返回词库' }).click()
 
