@@ -1,5 +1,5 @@
 import {
-  entryList,
+  entryLists,
   type Entry,
   type ReviewBucket,
   type ReviewHistory,
@@ -51,7 +51,9 @@ export function reviewCandidates(entries: Entry[], scope: ReviewScope) {
   const lists = new Set(scope.lists)
   const buckets = new Set(scope.buckets)
   return entries.filter(
-    (entry) => lists.has(entryList(entry)) && buckets.has(reviewBucket(entry)),
+    (entry) =>
+      entryLists(entry).some((list) => lists.has(list)) &&
+      buckets.has(reviewBucket(entry)),
   )
 }
 

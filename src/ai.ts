@@ -93,6 +93,8 @@ const ORGANIZER_RULES = `
    - adjective 包含い形容词和形容动词，必须提供 adjectiveClass（い/な）。
    - noun、other 与 number 不得提供 verbClass、transitivity 或 adjectiveClass。
    - number 用于记录有特殊读音的数词和量词组合，例如四時(間)/よじ(かん)、一つ/ひとつ、三階/さんがい、二十歳/はたち。
+   - 一个单词可有多个语法身份：category/verbClass/transitivity/adjectiveClass 表示主要身份；其他真实词性放入 additionalGrammar 数组。每个语法项可提供自己的 form 与 reading。
+   - 主要词形不同于 headword 时填写 primaryForm/primaryReading，例如 headword="心配"、primaryForm="心配する"；不要为了不同词性复制整个条目。
 2. kind="pattern"：文型，只包含 headword、secondaryForms、meaning，且 secondaryForms 永远返回 []。
    - 文型不按斜杠拆分。第一个空格前的全部内容原样作为 headword，包括其中的 / 与括号，不在界面上作词性或读音标注。
    - 只有一个可变成分时，必须严格写成三个连续的半角 ASCII 英文句点 ...（U+002E、U+002E、U+002E），例如 ...をお勧め/薦めします。严禁使用单字符省略号 …、中文省略号 ……、全角句点或其他符号代替。
@@ -402,6 +404,9 @@ const DRAFT_KEYS = [
   'verbClass',
   'transitivity',
   'adjectiveClass',
+  'primaryForm',
+  'primaryReading',
+  'additionalGrammar',
 ] as const
 
 function pickDraftFields(value: unknown): Partial<EntryDraft> {
@@ -461,6 +466,18 @@ function draftFromFields(
       }
     } else {
       candidate = { kind: 'word', category, headword, secondaryForms, meaning }
+    }
+    candidate = {
+      ...(candidate as Record<string, unknown>),
+      ...(typeof merged.primaryForm === 'string'
+        ? { primaryForm: merged.primaryForm.trim() }
+        : {}),
+      ...(typeof merged.primaryReading === 'string'
+        ? { primaryReading: merged.primaryReading.trim() }
+        : {}),
+      ...(Array.isArray(merged.additionalGrammar)
+        ? { additionalGrammar: merged.additionalGrammar }
+        : {}),
     }
   }
 

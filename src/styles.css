@@ -1122,6 +1122,27 @@ dialog.modal.full-modal {
   gap: 10px;
 }
 
+.grammar-card {
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+
+.grammar-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.grammar-card-head strong {
+  color: var(--text-soft);
+  font-size: 0.82rem;
+}
+
 .inline-action {
   display: flex;
   flex-wrap: wrap;

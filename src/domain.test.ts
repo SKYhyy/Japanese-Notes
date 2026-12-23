@@ -4,7 +4,9 @@ import {
   DEFAULT_REVIEW_TUNING,
   draftTags,
   draftToEntry,
+  entryGrammars,
   entryList,
+  entryLists,
   getLibraryStats,
   normalizeEntry,
   normalizeEntryDraft,
@@ -216,5 +218,43 @@ describe('library domain', () => {
         },
       }).success,
     ).toBe(false)
+  })
+
+  it('supports one word in several grammar lists without double-counting totals', () => {
+    const entry = makeEntry(
+      {
+        kind: 'word',
+        category: 'verb',
+        headword: '心配',
+        secondaryForms: ['しんぱい'],
+        meaning: '担心',
+        verbClass: 'サ变',
+        transitivity: '他',
+        primaryForm: '心配する',
+        primaryReading: 'しんぱいする',
+        additionalGrammar: [
+          { category: 'noun', form: '心配', reading: 'しんぱい' },
+          {
+            category: 'adjective',
+            form: '心配',
+            reading: 'しんぱい',
+            adjectiveClass: 'な',
+          },
+        ],
+      },
+      'multi',
+    )
+    expect(entryLists(entry)).toEqual(['verb', 'noun', 'adjective'])
+    expect(entryGrammars(entry)[0]).toMatchObject({
+      category: 'verb',
+      form: '心配する',
+      verbClass: 'サ变',
+    })
+    expect(getLibraryStats([entry])).toMatchObject({
+      counts: { verb: 1, noun: 1, adjective: 1, number: 0, other: 0, pattern: 0 },
+      wordTotal: 1,
+      total: 1,
+    })
+    expect(searchEntries([entry], 'しんぱいする')).toEqual([entry])
   })
 })

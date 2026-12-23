@@ -8,6 +8,7 @@ import {
 } from '../backup'
 import { replaceEntriesFromBackup } from '../db'
 import {
+  entryLists,
   LIST_META,
   LIBRARY_LISTS,
   type AiConversation,
@@ -204,9 +205,7 @@ export function SettingsDialog({
                 <span key={list}>
                   {LIST_META[list].label}{' '}
                   {pendingBackup.entries.filter((entry) =>
-                    list === 'pattern'
-                      ? entry.kind === 'pattern'
-                      : entry.kind === 'word' && entry.category === list,
+                    entryLists(entry).includes(list),
                   ).length}
                 </span>
               ))}

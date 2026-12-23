@@ -7,7 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import {
-  entryList,
+  entryLists,
   entryTags,
   LIBRARY_LISTS,
   LIST_META,
@@ -296,20 +296,24 @@ function FlashcardContent({
   const japaneseFirst = scope.direction === 'ja-zh'
   const tags = entryTags(entry)
   const secondary = entry.kind === 'pattern' ? [] : entry.secondaryForms
-  const listLabel = LIST_META[entryList(entry)].label
+  const japaneseDisplay =
+    entry.kind === 'word' ? entry.primaryForm ?? entry.headword : entry.headword
+  const listLabel = entryLists(entry)
+    .map((list) => LIST_META[list].label)
+    .join(' · ')
 
   return (
     <>
       <span className="flashcard-list-label">{listLabel}</span>
       {!revealed ? (
         <span className={`flashcard-prompt ${japaneseFirst ? 'is-japanese' : ''}`}>
-          {japaneseFirst ? entry.headword : entry.meaning || '—'}
+          {japaneseFirst ? japaneseDisplay : entry.meaning || '—'}
         </span>
       ) : (
         <span className="flashcard-answer">
           {japaneseFirst ? (
             <>
-              <strong>{entry.headword}</strong>
+              <strong>{japaneseDisplay}</strong>
               {secondary.length > 0 && <small>/{secondary.join('/')}</small>}
               {tags.length > 0 && (
                 <span className="flashcard-tags">
@@ -320,7 +324,7 @@ function FlashcardContent({
             </>
           ) : (
             <>
-              <strong>{entry.headword}</strong>
+              <strong>{japaneseDisplay}</strong>
               {secondary.length > 0 && <small>/{secondary.join('/')}</small>}
               {tags.length > 0 && (
                 <span className="flashcard-tags">
@@ -370,22 +374,58 @@ function ReviewScopeForm({
     })
   }
 
-  const toggleList = (list: (typeof LIBRARY_LISTS)[number]) => {
-    void update((current) => ({
+  const withDraftTuning = (current: ReviewScope): ReviewScope => {
+    const weights = weightDraft.map(Number)
+    const [cooldown, unfamiliarGap, somewhatGap] = intervalDraft.map(Number)
+    if (
+      weights.some((value) => !Number.isInteger(value) || value < 0) ||
+      weights.every((value) => value === 0) ||
+      !Number.isInteger(cooldown) ||
+      cooldown < 1 ||
+      cooldown > 500 ||
+      !Number.isInteger(unfamiliarGap) ||
+      !Number.isInteger(somewhatGap) ||
+      unfamiliarGap < 0 ||
+      somewhatGap < 0
+    ) {
+      return current
+    }
+    const maxGap = cooldown - 1
+    return {
       ...current,
-      lists: current.lists.includes(list)
-        ? current.lists.filter((item) => item !== list)
-        : [...current.lists, list],
-    }))
+      tuning: {
+        weights: weights as [number, number, number],
+        cooldown,
+        earlyGaps: [
+          Math.min(unfamiliarGap, maxGap),
+          Math.min(somewhatGap, maxGap),
+        ],
+      },
+    }
+  }
+
+  const toggleList = (list: (typeof LIBRARY_LISTS)[number]) => {
+    void update((current) => {
+      const next = withDraftTuning(current)
+      return {
+        ...next,
+        lists: next.lists.includes(list)
+          ? next.lists.filter((item) => item !== list)
+          : [...next.lists, list],
+      }
+    })
   }
 
   const toggleBucket = (bucket: (typeof REVIEW_BUCKETS)[number]) => {
-    void update((current) => ({
-      ...current,
-      buckets: current.buckets.includes(bucket)
-        ? current.buckets.filter((item) => item !== bucket)
-        : [...current.buckets, bucket],
-    }))
+    void update((current) => {
+      const next = withDraftTuning(current)
+      return {
+        ...next,
+        buckets: next.buckets.includes(bucket)
+          ? next.buckets.filter((item) => item !== bucket)
+          : [...next.buckets, bucket],
+      }
+    })
   }
 
   const commitWeights = () => {
@@ -495,7 +535,10 @@ function ReviewScopeForm({
                 name="review-direction"
                 checked={localScope.direction === direction}
                 onChange={() =>
-                  void update((current) => ({ ...current, direction }))
+                  void update((current) => ({
+                    ...withDraftTuning(current),
+                    direction,
+                  }))
                 }
               />
               <span>{label}</span>
@@ -522,7 +565,15 @@ function ReviewScopeForm({
                     ),
                   )
                 }
-                onBlur={() => window.setTimeout(commitWeights, 0)}
+                onBlur={(event) => {
+                  if (
+                    !event.currentTarget
+                      .closest('.review-scope-form')
+                      ?.contains(event.relatedTarget)
+                  ) {
+                    window.setTimeout(commitWeights, 150)
+                  }
+                }}
               />
             </label>
           ))}
@@ -554,7 +605,15 @@ function ReviewScopeForm({
                     setTuningError('')
                   }
                 }}
-                onBlur={() => window.setTimeout(commitIntervals, 0)}
+                onBlur={(event) => {
+                  if (
+                    !event.currentTarget
+                      .closest('.review-scope-form')
+                      ?.contains(event.relatedTarget)
+                  ) {
+                    window.setTimeout(commitIntervals, 150)
+                  }
+                }}
               />
             </label>
           ))}

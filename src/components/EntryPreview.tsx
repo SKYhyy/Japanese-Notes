@@ -1,9 +1,9 @@
 import {
   draftTags,
-  entryList,
+  entryGrammars,
+  entryLists,
   entryTags,
   LIST_META,
-  listOfDraft,
   type Entry,
   type EntryDraft,
 } from '../domain'
@@ -16,13 +16,27 @@ type EntryPreviewProps = {
 
 export function EntryPreview({ value, showList = false, compact = false }: EntryPreviewProps) {
   const isDraft = !('id' in value)
-  const list = isDraft ? listOfDraft(value) : entryList(value)
+  const lists = isDraft
+    ? value.kind === 'pattern'
+      ? ['pattern' as const]
+      : entryGrammars(value).map((grammar) => grammar.category)
+    : entryLists(value)
   const tags = isDraft ? draftTags(value) : entryTags(value)
   const isPattern = value.kind === 'pattern'
+  const wordValue = value.kind === 'word' ? value : null
   const displayHeadword = isPattern
     ? [value.headword, ...value.secondaryForms].join('/')
     : value.headword
-  const secondaryForms = isPattern ? [] : value.secondaryForms
+  const secondaryForms = wordValue
+    ? [
+        ...new Set(
+          [wordValue.primaryForm, ...wordValue.secondaryForms].filter(
+            (form): form is string =>
+              Boolean(form) && form !== wordValue.headword,
+          ),
+        ),
+      ]
+    : []
 
   return (
     <div className={`entry-preview ${compact ? 'is-compact' : ''}`.trim()}>
@@ -46,7 +60,11 @@ export function EntryPreview({ value, showList = false, compact = false }: Entry
           </span>
         )}
       </div>
-      {showList && <span className="entry-list-label">{LIST_META[list].label}</span>}
+      {showList && (
+        <span className="entry-list-label">
+          {lists.map((list) => LIST_META[list].label).join(' · ')}
+        </span>
+      )}
     </div>
   )
 }

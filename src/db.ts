@@ -4,7 +4,7 @@ import {
   DEFAULT_REVIEW_SCOPE,
   DEFAULT_REVIEW_STATE,
   draftToEntry,
-  entryList,
+  entryLists,
   entrySchema,
   entryToDraft,
   LIBRARY_LISTS,
@@ -120,6 +120,9 @@ function contentKey(list: string, draft: ReturnType<typeof entryToDraft>) {
     draft.kind === 'word' && draft.category === 'verb' ? draft.verbClass : null,
     draft.kind === 'word' && draft.category === 'verb' ? draft.transitivity : null,
     draft.kind === 'word' && draft.category === 'adjective' ? draft.adjectiveClass : null,
+    draft.kind === 'word' ? draft.primaryForm ?? null : null,
+    draft.kind === 'word' ? draft.primaryReading ?? null : null,
+    draft.kind === 'word' ? draft.additionalGrammar ?? [] : [],
   ])
 }
 
@@ -137,12 +140,12 @@ export async function seedVocabularyIfNeeded(lists: SeedList[], marker: string) 
   const existing = await entryStore.getAll()
   const existingIds = new Set(existing.map((entry) => entry.id))
   const existingKeys = new Set(
-    existing.map((entry) => contentKey(entryList(entry), entryToDraft(entry))),
+    existing.map((entry) => contentKey(entryLists(entry).join('+'), entryToDraft(entry))),
   )
   const nextPosition = new Map<string, number>()
   for (const list of LIBRARY_LISTS) {
     const positions = existing
-      .filter((entry) => entryList(entry) === list)
+      .filter((entry) => entryLists(entry).includes(list))
       .map((entry) => entry.position ?? (Date.parse(entry.createdAt) || 0))
     nextPosition.set(list, positions.length ? Math.max(...positions) + 1 : 0)
   }
@@ -194,8 +197,12 @@ export async function reorderEntries(orderedIds: string[]) {
     entries.push(entry)
   }
 
-  const list = entryList(entries[0]!)
-  if (entries.some((entry) => entryList(entry) !== list)) {
+  let sharedLists = new Set(entryLists(entries[0]!))
+  for (const entry of entries.slice(1)) {
+    const lists = new Set(entryLists(entry))
+    sharedLists = new Set([...sharedLists].filter((list) => lists.has(list)))
+  }
+  if (!sharedLists.size) {
     throw new Error('只能在同一列表内排序')
   }
 

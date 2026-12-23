@@ -119,7 +119,7 @@ describe('local JSON backup', () => {
         aiConversation: { messages: [] },
       }),
     )
-    expect(parsed.version).toBe(3)
+    expect(parsed.version).toBe(BACKUP_VERSION)
     expect(parsed.reviewScope).toMatchObject({
       lists: ['pattern'],
       direction: 'ja-zh',

@@ -2,6 +2,7 @@ import {
   BACKUP_FORMAT,
   BACKUP_VERSION,
   DEFAULT_REVIEW_SCOPE,
+  backupV4Schema,
   backupV3Schema,
   backupV1Schema,
   backupV2Schema,
@@ -25,7 +26,7 @@ export function createBackup(
   aiConversation: AiConversation = { messages: [] },
   reviewHistory: ReviewHistory = [],
 ): BackupData {
-  return backupV3Schema.parse({
+  return backupV4Schema.parse({
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt: nowIso(),
@@ -53,7 +54,7 @@ export function parseBackup(text: string) {
     const parsed = backupV1Schema.safeParse(raw)
     if (!parsed.success) throw new Error('备份文件格式或版本不受支持')
     const entries = parsed.data.entries.map(migrateStoredEntry)
-    return backupV3Schema.parse({
+    return backupV4Schema.parse({
       format: BACKUP_FORMAT,
       version: BACKUP_VERSION,
       exportedAt: parsed.data.exportedAt,
@@ -68,7 +69,7 @@ export function parseBackup(text: string) {
     const parsed = backupV2Schema.safeParse(raw)
     if (!parsed.success) throw new Error('备份文件格式或版本不受支持')
     const entries = parsed.data.entries.map(normalizeEntry)
-    return backupV3Schema.parse({
+    return backupV4Schema.parse({
       ...parsed.data,
       version: BACKUP_VERSION,
       entries,
@@ -76,7 +77,17 @@ export function parseBackup(text: string) {
       reviewHistory: deriveReviewHistory(entries),
     })
   }
-  const parsed = backupV3Schema.safeParse(raw)
+  if (version === 3) {
+    const parsed = backupV3Schema.safeParse(raw)
+    if (!parsed.success) throw new Error('备份文件格式或版本不受支持')
+    return backupV4Schema.parse({
+      ...parsed.data,
+      version: BACKUP_VERSION,
+      entries: parsed.data.entries.map(normalizeEntry),
+      reviewScope: migrateReviewScope(parsed.data.reviewScope),
+    })
+  }
+  const parsed = backupV4Schema.safeParse(raw)
   if (!parsed.success) throw new Error('备份文件格式或版本不受支持')
   return {
     ...parsed.data,

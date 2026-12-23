@@ -216,6 +216,7 @@ async function expectNoPlaceholder(locator, label) {
   }
 }
 async function expectStarStyle(locator, color, fill) {
+  await locator.page().waitForTimeout(220)
   const style = await locator.evaluate((element) => ({
     color: getComputedStyle(element).color,
     fill: element.querySelector('svg')?.getAttribute('fill'),

@@ -8,7 +8,8 @@ import {
 } from './ai'
 import {
   ADJECTIVE_CLASSES,
-  entryList,
+  entryGrammars,
+  entryLists,
   entryToDraft,
   LIBRARY_LISTS,
   normalizeSearchText,
@@ -292,20 +293,36 @@ function executeSearchPlan(
 ) {
   const lists = new Set(plan.lists.length ? plan.lists : LIBRARY_LISTS)
   const structured = entries.filter((entry) => {
-    if (!lists.has(entryList(entry))) return false
-    if (entry.kind === 'word' && entry.category === 'verb') {
-      if (plan.verbClasses.length && !plan.verbClasses.includes(entry.verbClass)) return false
-      if (plan.transitivity.length && !plan.transitivity.includes(entry.transitivity)) {
-        return false
-      }
+    if (!entryLists(entry).some((list) => lists.has(list))) return false
+    const grammars = entryGrammars(entry)
+    if (
+      plan.verbClasses.length &&
+      !grammars.some(
+        (grammar) =>
+          grammar.category === 'verb' && plan.verbClasses.includes(grammar.verbClass),
+      )
+    ) {
+      return false
     }
-    if (entry.kind === 'word' && entry.category === 'adjective') {
-      if (
-        plan.adjectiveClasses.length &&
-        !plan.adjectiveClasses.includes(entry.adjectiveClass)
-      ) {
-        return false
-      }
+    if (
+      plan.transitivity.length &&
+      !grammars.some(
+        (grammar) =>
+          grammar.category === 'verb' &&
+          plan.transitivity.includes(grammar.transitivity),
+      )
+    ) {
+      return false
+    }
+    if (
+      plan.adjectiveClasses.length &&
+      !grammars.some(
+        (grammar) =>
+          grammar.category === 'adjective' &&
+          plan.adjectiveClasses.includes(grammar.adjectiveClass),
+      )
+    ) {
+      return false
     }
     return true
   })

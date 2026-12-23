@@ -9,7 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import {
-  entryList,
+  entryLists,
   getLibraryStats,
   LIST_META,
   LIBRARY_LISTS,
@@ -80,7 +80,9 @@ export function LibraryView({
   const stats = useMemo(() => getLibraryStats(entries), [entries])
   const inList = useMemo(
     () =>
-      selectedList ? entries.filter((entry) => entryList(entry) === selectedList) : [],
+      selectedList
+        ? entries.filter((entry) => entryLists(entry).includes(selectedList))
+        : [],
     [entries, selectedList],
   )
   const filtered = useMemo(

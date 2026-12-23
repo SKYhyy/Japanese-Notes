@@ -14,6 +14,7 @@ import {
   type Transitivity,
   type VerbClass,
   type WordCategory,
+  type WordGrammar,
 } from '../domain'
 import { recognizeWord } from '../ai'
 import { LIST_META } from '../domain'
@@ -90,6 +91,16 @@ function wordDraft(
   }
 }
 
+function additionalGrammarFor(category: WordCategory): WordGrammar {
+  if (category === 'verb') {
+    return { category, verbClass: '一段', transitivity: '他' }
+  }
+  if (category === 'adjective') {
+    return { category, adjectiveClass: 'い' }
+  }
+  return { category }
+}
+
 function initialDraft(initial?: Entry | EntryDraft, defaultList?: LibraryList) {
   if (initial) return 'id' in initial ? entryToDraft(initial) : initial
   return defaultDraft(defaultList)
@@ -128,8 +139,9 @@ export function EntryForm({
   const updateWordCategory = (category: WordCategory) => {
     setDraft((current) => {
       if (current.kind !== 'word') return current
+      let next: EntryDraft
       if (category === 'verb') {
-        return wordDraft(
+        next = wordDraft(
           category,
           current.headword,
           current.meaning,
@@ -137,9 +149,8 @@ export function EntryForm({
           current.category === 'verb' ? current.verbClass : '一段',
           current.category === 'verb' ? current.transitivity : '他',
         )
-      }
-      if (category === 'adjective') {
-        return wordDraft(
+      } else if (category === 'adjective') {
+        next = wordDraft(
           category,
           current.headword,
           current.meaning,
@@ -148,8 +159,30 @@ export function EntryForm({
           '他',
           current.category === 'adjective' ? current.adjectiveClass : 'い',
         )
+      } else {
+        next = wordDraft(category, current.headword, current.meaning, current.secondaryForms)
       }
-      return wordDraft(category, current.headword, current.meaning, current.secondaryForms)
+      return {
+        ...next,
+        primaryForm: current.primaryForm,
+        primaryReading: current.primaryReading,
+        additionalGrammar: (current.additionalGrammar ?? []).filter(
+          (grammar) => grammar.category !== category,
+        ),
+      } as EntryDraft
+    })
+  }
+
+  const toggleAdditionalGrammar = (category: WordCategory) => {
+    setDraft((current) => {
+      if (current.kind !== 'word' || current.category === category) return current
+      const existing = current.additionalGrammar ?? []
+      return {
+        ...current,
+        additionalGrammar: existing.some((grammar) => grammar.category === category)
+          ? existing.filter((grammar) => grammar.category !== category)
+          : [...existing, additionalGrammarFor(category)],
+      }
     })
   }
 
@@ -275,6 +308,32 @@ export function EntryForm({
         </fieldset>
       )}
 
+      {draft.kind === 'word' && (
+        <fieldset className="field-group">
+          <legend>其他词性</legend>
+          <div className="choice-grid">
+            {WORD_CATEGORIES.filter((category) => category !== draft.category).map(
+              (category) => {
+                const selected = (draft.additionalGrammar ?? []).some(
+                  (grammar) => grammar.category === category,
+                )
+                return (
+                  <button
+                    key={category}
+                    type="button"
+                    className={selected ? 'is-selected' : ''}
+                    aria-pressed={selected}
+                    onClick={() => toggleAdditionalGrammar(category)}
+                  >
+                    {CATEGORY_LABELS[category]}
+                  </button>
+                )
+              },
+            )}
+          </div>
+        </fieldset>
+      )}
+
       <label className="field">
         <span>条目名</span>
         <input
@@ -313,6 +372,156 @@ export function EntryForm({
           />
         </label>
       )}
+
+      {draft.kind === 'word' &&
+        (draft.category === 'verb' || draft.primaryForm || draft.primaryReading) && (
+          <div className="field-pair">
+            <label className="field">
+              <span>主要词形</span>
+              <input
+                value={draft.primaryForm ?? draft.headword}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    primaryForm: event.target.value,
+                  })
+                }
+                autoComplete="off"
+              />
+            </label>
+            <label className="field">
+              <span>主要读音</span>
+              <input
+                value={draft.primaryReading ?? ''}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    primaryReading: event.target.value,
+                  })
+                }
+                autoComplete="off"
+              />
+            </label>
+          </div>
+        )}
+
+      {draft.kind === 'word' &&
+        (draft.additionalGrammar ?? []).map((grammar, index) => (
+          <div className="grammar-card" key={grammar.category}>
+            <div className="grammar-card-head">
+              <strong>{CATEGORY_LABELS[grammar.category]}</strong>
+              <button
+                type="button"
+                className="text-danger-button"
+                onClick={() => toggleAdditionalGrammar(grammar.category)}
+              >
+                移除
+              </button>
+            </div>
+            <div className="field-pair">
+              <label className="field">
+                <span>词形</span>
+                <input
+                  value={grammar.form ?? draft.headword}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      additionalGrammar: draft.additionalGrammar?.map((item, itemIndex) =>
+                        itemIndex === index
+                          ? { ...item, form: event.target.value }
+                          : item,
+                      ),
+                    })
+                  }
+                  autoComplete="off"
+                />
+              </label>
+              <label className="field">
+                <span>读音</span>
+                <input
+                  value={grammar.reading ?? ''}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      additionalGrammar: draft.additionalGrammar?.map((item, itemIndex) =>
+                        itemIndex === index
+                          ? { ...item, reading: event.target.value }
+                          : item,
+                      ),
+                    })
+                  }
+                  autoComplete="off"
+                />
+              </label>
+            </div>
+            {grammar.category === 'verb' && (
+              <div className="field-pair">
+                <label className="field">
+                  <span>动词分类</span>
+                  <select
+                    value={grammar.verbClass}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        additionalGrammar: draft.additionalGrammar?.map((item, itemIndex) =>
+                          itemIndex === index
+                            ? { ...item, verbClass: event.target.value as VerbClass }
+                            : item,
+                        ),
+                      })
+                    }
+                  >
+                    {VERB_CLASSES.map((value) => (
+                      <option key={value} value={value}>{value}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>自他</span>
+                  <select
+                    value={grammar.transitivity}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        additionalGrammar: draft.additionalGrammar?.map((item, itemIndex) =>
+                          itemIndex === index
+                            ? { ...item, transitivity: event.target.value as Transitivity }
+                            : item,
+                        ),
+                      })
+                    }
+                  >
+                    {TRANSITIVITIES.map((value) => (
+                      <option key={value} value={value}>{value}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {grammar.category === 'adjective' && (
+              <label className="field">
+                <span>形容词分类</span>
+                <select
+                  value={grammar.adjectiveClass}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      additionalGrammar: draft.additionalGrammar?.map((item, itemIndex) =>
+                        itemIndex === index
+                          ? { ...item, adjectiveClass: event.target.value as AdjectiveClass }
+                          : item,
+                      ),
+                    })
+                  }
+                >
+                  {ADJECTIVE_CLASSES.map((value) => (
+                    <option key={value} value={value}>{value}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        ))}
 
       {draft.kind === 'word' && draft.category === 'verb' && (
         <div className="field-pair">
