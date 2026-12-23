@@ -2,7 +2,7 @@ import type { Entry, EntryDraft, WaitingItem } from '../domain'
 
 export const cleanupDraft: EntryDraft = {
   kind: 'word',
-  category: 'verb',
+  categories: ['verb'],
   headword: '片付ける',
   secondaryForms: ['片づける', 'かたづける'],
   meaning: '整理/收拾',
@@ -12,7 +12,7 @@ export const cleanupDraft: EntryDraft = {
 
 export const nounDraft: EntryDraft = {
   kind: 'word',
-  category: 'noun',
+  categories: ['noun'],
   headword: '景色',
   secondaryForms: ['けしき'],
   meaning: '景色',
@@ -20,7 +20,7 @@ export const nounDraft: EntryDraft = {
 
 export const numberDraft: EntryDraft = {
   kind: 'word',
-  category: 'number',
+  categories: ['number'],
   headword: '四時(間)',
   secondaryForms: ['よじ(かん)'],
   meaning: '4点（4小时）',

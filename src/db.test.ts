@@ -129,7 +129,7 @@ describe('IndexedDB repository', () => {
     ])
     expect(
       (await listEntries())
-        .filter((entry) => entry.kind === 'word' && entry.category === 'verb')
+        .filter((entry) => entry.kind === 'word' && entry.categories.includes('verb'))
         .map((entry) => entry.position),
     ).toEqual([0, 1, 2])
 

@@ -88,13 +88,13 @@ const ORGANIZER_RULES = `
 你负责把日语学习材料整理进一个个人词库。只输出要求的 JSON，不输出 Markdown 或额外说明。
 
 词条只有两类：
-1. kind="word"：单词，category 只能是 verb、adjective、noun、other、number。
-   - verb 必须提供 verbClass（一段/五段/カ变/サ变）与 transitivity（自/他/自他）。
-   - adjective 包含い形容词和形容动词，必须提供 adjectiveClass（い/な）。
-   - noun、other 与 number 不得提供 verbClass、transitivity 或 adjectiveClass。
+1. kind="word"：单词，categories 是所属列表数组，可包含 verb、adjective、noun、other、number，至少一项且不可重复。
+   - categories 包含 verb 时，必须提供 verbClass（一段/五段/カ变/サ变）与 transitivity（自/他/自他）；不包含时不得提供。
+   - categories 包含 adjective 时，必须提供 adjectiveClass（い/な）；不包含时不得提供。
    - number 用于记录有特殊读音的数词和量词组合，例如四時(間)/よじ(かん)、一つ/ひとつ、三階/さんがい、二十歳/はたち。
-   - 一个单词可有多个语法身份：category/verbClass/transitivity/adjectiveClass 表示主要身份；其他真实词性放入 additionalGrammar 数组。每个语法项可提供自己的 form 与 reading。
-   - 主要词形不同于 headword 时填写 primaryForm/primaryReading，例如 headword="心配"、primaryForm="心配する"；不要为了不同词性复制整个条目。
+   - 一个单词可有多个所属列表：categories 是数组，可同时包含 verb、noun、adjective、number、other。
+   - 只要 categories 包含 verb，就填写 verbClass 与 transitivity；包含 adjective 时填写 adjectiveClass；不包含时不得提供对应字段。
+   - 不要为不同词性复制整个条目，也不要增加主要词形、主要读音或每词性独立对象。
 2. kind="pattern"：文型，只包含 headword、secondaryForms、meaning，且 secondaryForms 永远返回 []。
    - 文型不按斜杠拆分。第一个空格前的全部内容原样作为 headword，包括其中的 / 与括号，不在界面上作词性或读音标注。
    - 只有一个可变成分时，必须严格写成三个连续的半角 ASCII 英文句点 ...（U+002E、U+002E、U+002E），例如 ...をお勧め/薦めします。严禁使用单字符省略号 …、中文省略号 ……、全角句点或其他符号代替。
@@ -366,7 +366,7 @@ ${ORGANIZER_RULES}
 
 用户输入的是一个需要归入单词库的词。请返回一个完整单词草稿，不要把普通单词改成文型。
 返回结构必须为：
-{"draft":{"kind":"word","category":"verb|adjective|noun|other|number","headword":"...","secondaryForms":[],"meaning":"...",...对应词性字段}}
+{"draft":{"kind":"word","categories":["verb","noun"],"headword":"...","secondaryForms":[],"meaning":"...",...必要的词性字段}}
 `.trim()
 
   const raw = await requestJson(
@@ -398,15 +398,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const DRAFT_KEYS = [
   'kind',
   'category',
+  'categories',
   'headword',
   'secondaryForms',
   'meaning',
   'verbClass',
   'transitivity',
   'adjectiveClass',
-  'primaryForm',
-  'primaryReading',
-  'additionalGrammar',
 ] as const
 
 function pickDraftFields(value: unknown): Partial<EntryDraft> {
@@ -427,7 +425,7 @@ function draftFromFields(
   const inferredKind =
     merged.kind === 'pattern' || merged.kind === 'word'
       ? merged.kind
-      : merged.category
+      : merged.categories || merged.category
         ? 'word'
         : merged.verbClass || merged.adjectiveClass
           ? 'word'
@@ -443,40 +441,30 @@ function draftFromFields(
   if (inferredKind === 'pattern') {
     candidate = { kind: 'pattern', headword, secondaryForms, meaning }
   } else {
-    const category =
-      merged.category ?? (merged.verbClass ? 'verb' : merged.adjectiveClass ? 'adjective' : 'other')
-    if (category === 'verb') {
-      candidate = {
-        kind: 'word',
-        category,
-        headword,
-        secondaryForms,
-        meaning,
-        verbClass: merged.verbClass,
-        transitivity: merged.transitivity,
-      }
-    } else if (category === 'adjective') {
-      candidate = {
-        kind: 'word',
-        category,
-        headword,
-        secondaryForms,
-        meaning,
-        adjectiveClass: merged.adjectiveClass,
-      }
-    } else {
-      candidate = { kind: 'word', category, headword, secondaryForms, meaning }
-    }
+    const rawCategories = Array.isArray(merged.categories)
+      ? merged.categories
+      : typeof merged.category === 'string'
+        ? [merged.category]
+        : [
+            merged.verbClass
+              ? 'verb'
+              : merged.adjectiveClass
+                ? 'adjective'
+                : 'other',
+          ]
+    const categories = [...new Set(rawCategories.filter((item): item is string => typeof item === 'string'))]
     candidate = {
-      ...(candidate as Record<string, unknown>),
-      ...(typeof merged.primaryForm === 'string'
-        ? { primaryForm: merged.primaryForm.trim() }
+      kind: 'word',
+      categories,
+      headword,
+      secondaryForms,
+      meaning,
+      ...(typeof merged.verbClass === 'string' ? { verbClass: merged.verbClass } : {}),
+      ...(typeof merged.transitivity === 'string'
+        ? { transitivity: merged.transitivity }
         : {}),
-      ...(typeof merged.primaryReading === 'string'
-        ? { primaryReading: merged.primaryReading.trim() }
-        : {}),
-      ...(Array.isArray(merged.additionalGrammar)
-        ? { additionalGrammar: merged.additionalGrammar }
+      ...(typeof merged.adjectiveClass === 'string'
+        ? { adjectiveClass: merged.adjectiveClass }
         : {}),
     }
   }
@@ -532,6 +520,7 @@ function operationType(raw: Record<string, unknown>): 'create' | 'update' | 'del
     raw.headword !== undefined ||
     raw.secondaryForms !== undefined ||
     raw.category !== undefined ||
+    raw.categories !== undefined ||
     raw.kind !== undefined
   ) {
     return 'update'
@@ -780,5 +769,5 @@ function entryListTitle(draft: EntryDraft) {
     other: '他',
     number: '数詞',
   } as const
-  return labels[draft.category]
+  return draft.categories.map((category) => labels[category]).join(' · ')
 }

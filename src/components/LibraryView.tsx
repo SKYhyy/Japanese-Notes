@@ -450,6 +450,7 @@ export function LibraryView({
                 <EntryRow
                   key={entry.id}
                   entry={entry}
+                  contextList={selectedList}
                   isDragging={isDragging}
                   isDropTarget={isDropTarget}
                   style={style}
@@ -604,6 +605,7 @@ function EmptyState({ title, body }: { title: string; body: string }) {
 type EntryRowProps = {
   entry: Entry
   showList?: boolean
+  contextList?: LibraryList
   isDragging?: boolean
   isDropTarget?: boolean
   style?: CSSProperties
@@ -620,6 +622,7 @@ type EntryRowProps = {
 function EntryRow({
   entry,
   showList = false,
+  contextList,
   isDragging = false,
   isDropTarget = false,
   style,
@@ -654,7 +657,7 @@ function EntryRow({
         onPointerCancel={onMainPointerCancel}
         onPointerLeave={onMainPointerLeave}
       >
-        <EntryPreview value={entry} showList={showList} />
+        <EntryPreview value={entry} showList={showList} contextList={contextList} />
         <ChevronRightIcon className="row-chevron" />
       </button>
       <button

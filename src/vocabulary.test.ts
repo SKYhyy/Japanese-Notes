@@ -44,7 +44,7 @@ describe('bundled vocabulary', () => {
   it('annotates every verb with verb class and transitivity', () => {
     const verbs = list('verb')
     for (const entry of verbs) {
-      if (entry.kind !== 'word' || entry.category !== 'verb') {
+      if (entry.kind !== 'word' || !entry.categories.includes('verb')) {
         throw new Error(`Unexpected non-verb in verb list: ${entry.headword}`)
       }
       expect(entry.verbClass).toMatch(/^(一段|五段|カ变|サ变)$/u)

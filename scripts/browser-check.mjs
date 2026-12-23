@@ -139,7 +139,7 @@ await context.route('https://api.deepseek.com/chat/completions', async (route) =
         },
         {
           kind: 'word',
-          category: 'verb',
+          categories: ['verb'],
           headword: '詰める',
           secondaryForms: ['つめる'],
           meaning: '塞/装',
@@ -152,7 +152,7 @@ await context.route('https://api.deepseek.com/chat/completions', async (route) =
     content = JSON.stringify({
       draft: {
         kind: 'word',
-        category: 'noun',
+        categories: ['noun'],
         headword: '検証名詞',
         secondaryForms: ['けんしょうめいし'],
         meaning: '测试名词',

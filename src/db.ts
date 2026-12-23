@@ -113,16 +113,13 @@ function contentKey(list: string, draft: ReturnType<typeof entryToDraft>) {
   return JSON.stringify([
     list,
     draft.kind,
-    draft.kind === 'word' ? draft.category : null,
+    draft.kind === 'word' ? draft.categories : null,
     draft.headword,
     draft.secondaryForms,
     draft.meaning,
-    draft.kind === 'word' && draft.category === 'verb' ? draft.verbClass : null,
-    draft.kind === 'word' && draft.category === 'verb' ? draft.transitivity : null,
-    draft.kind === 'word' && draft.category === 'adjective' ? draft.adjectiveClass : null,
-    draft.kind === 'word' ? draft.primaryForm ?? null : null,
-    draft.kind === 'word' ? draft.primaryReading ?? null : null,
-    draft.kind === 'word' ? draft.additionalGrammar ?? [] : [],
+    draft.kind === 'word' ? draft.verbClass ?? null : null,
+    draft.kind === 'word' ? draft.transitivity ?? null : null,
+    draft.kind === 'word' ? draft.adjectiveClass ?? null : null,
   ])
 }
 

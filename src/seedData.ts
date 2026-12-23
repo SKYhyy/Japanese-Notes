@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import vocabularyJson from './generated/vocabulary-data.json'
 import {
-  entryDraftSchema,
   LIBRARY_LISTS,
+  migrateStoredDraft,
   listOfDraft,
   type EntryDraft,
   type LibraryList,
@@ -15,7 +15,7 @@ const seedSchema = z
       z
         .object({
           list: z.enum(LIBRARY_LISTS),
-          entries: z.array(entryDraftSchema),
+          entries: z.array(z.unknown()),
         })
         .strict(),
     ),
@@ -27,7 +27,14 @@ export type SeedList = {
   entries: EntryDraft[]
 }
 
-const parsed = seedSchema.parse(vocabularyJson)
+const rawSeed = seedSchema.parse(vocabularyJson)
+const parsed = {
+  ...rawSeed,
+  lists: rawSeed.lists.map((group) => ({
+    ...group,
+    entries: group.entries.map(migrateStoredDraft),
+  })),
+}
 if (
   parsed.lists.length !== LIBRARY_LISTS.length ||
   LIBRARY_LISTS.some((list) => !parsed.lists.some((item) => item.list === list))

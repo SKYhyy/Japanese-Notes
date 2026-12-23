@@ -68,7 +68,7 @@ export function parseBackup(text: string) {
   if (version === 2) {
     const parsed = backupV2Schema.safeParse(raw)
     if (!parsed.success) throw new Error('备份文件格式或版本不受支持')
-    const entries = parsed.data.entries.map(normalizeEntry)
+    const entries = parsed.data.entries.map(migrateStoredEntry)
     return backupV4Schema.parse({
       ...parsed.data,
       version: BACKUP_VERSION,
@@ -83,7 +83,7 @@ export function parseBackup(text: string) {
     return backupV4Schema.parse({
       ...parsed.data,
       version: BACKUP_VERSION,
-      entries: parsed.data.entries.map(normalizeEntry),
+      entries: parsed.data.entries.map(migrateStoredEntry),
       reviewScope: migrateReviewScope(parsed.data.reviewScope),
     })
   }

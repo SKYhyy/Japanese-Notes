@@ -296,8 +296,7 @@ function FlashcardContent({
   const japaneseFirst = scope.direction === 'ja-zh'
   const tags = entryTags(entry)
   const secondary = entry.kind === 'pattern' ? [] : entry.secondaryForms
-  const japaneseDisplay =
-    entry.kind === 'word' ? entry.primaryForm ?? entry.headword : entry.headword
+  const japaneseDisplay = entry.headword
   const listLabel = entryLists(entry)
     .map((list) => LIST_META[list].label)
     .join(' · ')

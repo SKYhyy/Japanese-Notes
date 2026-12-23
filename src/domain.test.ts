@@ -4,9 +4,9 @@ import {
   DEFAULT_REVIEW_TUNING,
   draftTags,
   draftToEntry,
-  entryGrammars,
   entryList,
   entryLists,
+  entryTags,
   getLibraryStats,
   normalizeEntry,
   normalizeEntryDraft,
@@ -34,7 +34,7 @@ describe('library domain', () => {
       makeEntry(
         {
           kind: 'word',
-          category: 'adjective',
+          categories: ['adjective'],
           headword: '重い',
           secondaryForms: ['おもい'],
           meaning: '重',
@@ -47,7 +47,7 @@ describe('library domain', () => {
       makeEntry(
         {
           kind: 'word',
-          category: 'other',
+          categories: ['other'],
           headword: 'まあまあ',
           secondaryForms: [],
           meaning: '还行',
@@ -220,41 +220,30 @@ describe('library domain', () => {
     ).toBe(false)
   })
 
-  it('supports one word in several grammar lists without double-counting totals', () => {
+  it('supports several selected lists without double-counting totals and varies tags by context', () => {
     const entry = makeEntry(
       {
         kind: 'word',
-        category: 'verb',
+        categories: ['verb', 'noun', 'adjective'],
         headword: '心配',
         secondaryForms: ['しんぱい'],
         meaning: '担心',
         verbClass: 'サ变',
         transitivity: '他',
-        primaryForm: '心配する',
-        primaryReading: 'しんぱいする',
-        additionalGrammar: [
-          { category: 'noun', form: '心配', reading: 'しんぱい' },
-          {
-            category: 'adjective',
-            form: '心配',
-            reading: 'しんぱい',
-            adjectiveClass: 'な',
-          },
-        ],
+        adjectiveClass: 'な',
       },
       'multi',
     )
     expect(entryLists(entry)).toEqual(['verb', 'noun', 'adjective'])
-    expect(entryGrammars(entry)[0]).toMatchObject({
-      category: 'verb',
-      form: '心配する',
-      verbClass: 'サ变',
-    })
+    expect(entryTags(entry, 'all')).toEqual(['サ变', '他', 'な'])
+    expect(entryTags(entry, 'verb')).toEqual(['サ变', '他', '名詞', 'な'])
+    expect(entryTags(entry, 'noun')).toEqual(['サ变', '他', 'な'])
+    expect(entryTags(entry, 'adjective')).toEqual(['サ变', '他', '名詞', 'な'])
     expect(getLibraryStats([entry])).toMatchObject({
       counts: { verb: 1, noun: 1, adjective: 1, number: 0, other: 0, pattern: 0 },
       wordTotal: 1,
       total: 1,
     })
-    expect(searchEntries([entry], 'しんぱいする')).toEqual([entry])
+    expect(searchEntries([entry], 'しんぱい')).toEqual([entry])
   })
 })

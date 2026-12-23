@@ -49,40 +49,6 @@ const draftCore = {
   meaning,
 }
 
-const grammarForm = {
-  form: text.min(1).max(120).optional(),
-  reading: text.min(1).max(120).optional(),
-}
-
-export const wordGrammarSchema = z.union([
-  z
-    .object({
-      ...grammarForm,
-      category: z.literal('verb'),
-      verbClass: z.enum(VERB_CLASSES),
-      transitivity: z.enum(TRANSITIVITIES),
-    })
-    .strict(),
-  z
-    .object({
-      ...grammarForm,
-      category: z.literal('adjective'),
-      adjectiveClass: z.enum(ADJECTIVE_CLASSES),
-    })
-    .strict(),
-  z.object({ ...grammarForm, category: z.literal('noun') }).strict(),
-  z.object({ ...grammarForm, category: z.literal('number') }).strict(),
-  z.object({ ...grammarForm, category: z.literal('other') }).strict(),
-])
-
-export type WordGrammar = z.infer<typeof wordGrammarSchema>
-
-const wordGrammarExtensions = {
-  primaryForm: text.min(1).max(120).optional(),
-  primaryReading: text.min(1).max(120).optional(),
-  additionalGrammar: z.array(wordGrammarSchema).max(10).optional(),
-}
-
 export const reviewStateSchema = z
   .object({
     level: z.union([z.literal(0), z.literal(1), z.literal(2)]),
@@ -144,42 +110,17 @@ const entryMeta = {
   review: reviewStateSchema,
 }
 
-const verbDraftShape = {
+const wordDraftShape = {
   ...draftCore,
-  ...wordGrammarExtensions,
   kind: z.literal('word'),
-  category: z.literal('verb'),
-  verbClass: z.enum(VERB_CLASSES),
-  transitivity: z.enum(TRANSITIVITIES),
-}
-
-const adjectiveDraftShape = {
-  ...draftCore,
-  ...wordGrammarExtensions,
-  kind: z.literal('word'),
-  category: z.literal('adjective'),
-  adjectiveClass: z.enum(ADJECTIVE_CLASSES),
-}
-
-const nounDraftShape = {
-  ...draftCore,
-  ...wordGrammarExtensions,
-  kind: z.literal('word'),
-  category: z.literal('noun'),
-}
-
-const otherDraftShape = {
-  ...draftCore,
-  ...wordGrammarExtensions,
-  kind: z.literal('word'),
-  category: z.literal('other'),
-}
-
-const numberDraftShape = {
-  ...draftCore,
-  ...wordGrammarExtensions,
-  kind: z.literal('word'),
-  category: z.literal('number'),
+  categories: z
+    .array(z.enum(WORD_CATEGORIES))
+    .min(1, '至少选择一个所属列表')
+    .max(WORD_CATEGORIES.length)
+    .refine((values) => new Set(values).size === values.length, '所属列表不能重复'),
+  verbClass: z.enum(VERB_CLASSES).optional(),
+  transitivity: z.enum(TRANSITIVITIES).optional(),
+  adjectiveClass: z.enum(ADJECTIVE_CLASSES).optional(),
 }
 
 const patternDraftShape = {
@@ -187,24 +128,48 @@ const patternDraftShape = {
   kind: z.literal('pattern'),
 }
 
-export const wordDraftSchema = z.discriminatedUnion('category', [
-  z.object(verbDraftShape).strict(),
-  z.object(adjectiveDraftShape).strict(),
-  z.object(nounDraftShape).strict(),
-  z.object(otherDraftShape).strict(),
-  z.object(numberDraftShape).strict(),
-])
+export const wordDraftSchema = z
+  .object(wordDraftShape)
+  .strict()
+  .superRefine((value, context) => {
+    const hasVerb = value.categories.includes('verb')
+    const hasAdjective = value.categories.includes('adjective')
+    if (hasVerb && (!value.verbClass || !value.transitivity)) {
+      context.addIssue({ code: 'custom', path: ['categories'], message: '动词需要分类与自他标签' })
+    }
+    if (!hasVerb && (value.verbClass || value.transitivity)) {
+      context.addIssue({ code: 'custom', path: ['categories'], message: '未选择动词列表' })
+    }
+    if (hasAdjective && !value.adjectiveClass) {
+      context.addIssue({ code: 'custom', path: ['categories'], message: '形容词需要い/な分类' })
+    }
+    if (!hasAdjective && value.adjectiveClass) {
+      context.addIssue({ code: 'custom', path: ['categories'], message: '未选择形容词列表' })
+    }
+  })
 
 export const patternDraftSchema = z.object(patternDraftShape).strict()
 export const entryDraftSchema = z.union([wordDraftSchema, patternDraftSchema])
 
-export const wordEntrySchema = z.discriminatedUnion('category', [
-  z.object({ ...verbDraftShape, ...entryMeta }).strict(),
-  z.object({ ...adjectiveDraftShape, ...entryMeta }).strict(),
-  z.object({ ...nounDraftShape, ...entryMeta }).strict(),
-  z.object({ ...otherDraftShape, ...entryMeta }).strict(),
-  z.object({ ...numberDraftShape, ...entryMeta }).strict(),
-])
+export const wordEntrySchema = z
+  .object({ ...wordDraftShape, ...entryMeta })
+  .strict()
+  .superRefine((value, context) => {
+    const hasVerb = value.categories.includes('verb')
+    const hasAdjective = value.categories.includes('adjective')
+    if (hasVerb && (!value.verbClass || !value.transitivity)) {
+      context.addIssue({ code: 'custom', path: ['categories'], message: '动词需要分类与自他标签' })
+    }
+    if (!hasVerb && (value.verbClass || value.transitivity)) {
+      context.addIssue({ code: 'custom', path: ['categories'], message: '未选择动词列表' })
+    }
+    if (hasAdjective && !value.adjectiveClass) {
+      context.addIssue({ code: 'custom', path: ['categories'], message: '形容词需要い/な分类' })
+    }
+    if (!hasAdjective && value.adjectiveClass) {
+      context.addIssue({ code: 'custom', path: ['categories'], message: '未选择形容词列表' })
+    }
+  })
 
 export const patternEntrySchema = z
   .object({ ...patternDraftShape, ...entryMeta })
@@ -227,17 +192,47 @@ const legacyEntryMeta = {
   review: reviewStateSchema.optional(),
 }
 
+const legacyVerbShape = {
+  ...draftCore,
+  kind: z.literal('word'),
+  category: z.literal('verb'),
+  verbClass: z.enum(VERB_CLASSES),
+  transitivity: z.enum(TRANSITIVITIES),
+}
+const legacyAdjectiveShape = {
+  ...draftCore,
+  kind: z.literal('word'),
+  category: z.literal('adjective'),
+  adjectiveClass: z.enum(ADJECTIVE_CLASSES),
+}
+const legacySimpleWordShape = (category: 'noun' | 'number' | 'other') => ({
+  ...draftCore,
+  kind: z.literal('word'),
+  category: z.literal(category),
+})
+
 const legacyWordEntrySchema = z.discriminatedUnion('category', [
-  z.object({ ...verbDraftShape, ...legacyEntryMeta }).strict(),
-  z.object({ ...adjectiveDraftShape, ...legacyEntryMeta }).strict(),
-  z.object({ ...nounDraftShape, ...legacyEntryMeta }).strict(),
-  z.object({ ...otherDraftShape, ...legacyEntryMeta }).strict(),
-  z.object({ ...numberDraftShape, ...legacyEntryMeta }).strict(),
+  z.object({ ...legacyVerbShape, ...legacyEntryMeta }).passthrough(),
+  z.object({ ...legacyAdjectiveShape, ...legacyEntryMeta }).passthrough(),
+  z.object({ ...legacySimpleWordShape('noun'), ...legacyEntryMeta }).passthrough(),
+  z.object({ ...legacySimpleWordShape('other'), ...legacyEntryMeta }).passthrough(),
+  z.object({ ...legacySimpleWordShape('number'), ...legacyEntryMeta }).passthrough(),
 ])
 
 const legacyEntrySchema = z.union([
   legacyWordEntrySchema,
-  z.object({ ...patternDraftShape, ...legacyEntryMeta }).strict(),
+  z.object({ ...patternDraftShape, ...legacyEntryMeta }).passthrough(),
+])
+
+const legacyDraftSchema = z.union([
+  z.discriminatedUnion('category', [
+    z.object(legacyVerbShape).passthrough(),
+    z.object(legacyAdjectiveShape).passthrough(),
+    z.object(legacySimpleWordShape('noun')).passthrough(),
+    z.object(legacySimpleWordShape('other')).passthrough(),
+    z.object(legacySimpleWordShape('number')).passthrough(),
+  ]),
+  z.object(patternDraftShape).passthrough(),
 ])
 
 export const chatMessageSchema = z
@@ -333,7 +328,7 @@ export const backupV3Schema = z
     format: z.literal(BACKUP_FORMAT),
     version: z.literal(3),
     exportedAt: timestamp,
-    entries: z.array(entrySchema),
+    entries: z.array(z.unknown()),
     waitingItems: z.array(waitingItemSchema),
     reviewScope: reviewScopeSchema,
     aiConversation: aiConversationSchema,
@@ -346,7 +341,7 @@ export const backupV2Schema = z
     format: z.literal(BACKUP_FORMAT),
     version: z.literal(2),
     exportedAt: timestamp,
-    entries: z.array(entrySchema),
+    entries: z.array(z.unknown()),
     waitingItems: z.array(waitingItemSchema),
     reviewScope: reviewScopeV2Schema,
     aiConversation: aiConversationSchema,
@@ -419,54 +414,16 @@ export function nowIso() {
 }
 
 export function entryList(entry: Entry): LibraryList {
-  return entry.kind === 'pattern' ? 'pattern' : entry.category
-}
-
-function primaryGrammar(value: Entry | EntryDraft): WordGrammar {
-  if (value.kind !== 'word') throw new Error('文型没有语法身份')
-  const common = {
-    form: value.primaryForm ?? value.headword,
-    ...(value.primaryReading ? { reading: value.primaryReading } : {}),
-  }
-  if (value.category === 'verb') {
-    return {
-      ...common,
-      category: 'verb',
-      verbClass: value.verbClass,
-      transitivity: value.transitivity,
-    }
-  }
-  if (value.category === 'adjective') {
-    return {
-      ...common,
-      category: 'adjective',
-      adjectiveClass: value.adjectiveClass,
-    }
-  }
-  return { ...common, category: value.category }
-}
-
-export function entryGrammars(value: Entry | EntryDraft): WordGrammar[] {
-  if (value.kind !== 'word') return []
-  const primary = primaryGrammar(value)
-  const seen = new Set<WordCategory>([primary.category])
-  const additional = (value.additionalGrammar ?? []).flatMap((grammar) => {
-    if (seen.has(grammar.category)) return []
-    seen.add(grammar.category)
-    return [{ ...grammar, form: grammar.form ?? value.headword }]
-  })
-  return [primary, ...additional]
+  return entryLists(entry)[0] ?? 'other'
 }
 
 export function entryLists(entry: Entry): LibraryList[] {
   if (entry.kind === 'pattern') return ['pattern']
-  return entryGrammars(entry).map((grammar) => grammar.category)
+  return [...entry.categories]
 }
 
 export function entryCategories(entry: Entry): WordCategory[] {
-  return entryLists(entry).filter(
-    (list): list is WordCategory => list !== 'pattern',
-  )
+  return entry.kind === 'word' ? [...entry.categories] : []
 }
 
 export function entryToDraft(entry: Entry): EntryDraft {
@@ -479,57 +436,21 @@ export function entryToDraft(entry: Entry): EntryDraft {
     }
   }
 
-  if (entry.category === 'verb') {
-    return {
-      kind: 'word',
-      category: 'verb',
-      headword: entry.headword,
-      secondaryForms: [...entry.secondaryForms],
-      meaning: entry.meaning,
-      verbClass: entry.verbClass,
-      transitivity: entry.transitivity,
-      ...(entry.primaryForm ? { primaryForm: entry.primaryForm } : {}),
-      ...(entry.primaryReading ? { primaryReading: entry.primaryReading } : {}),
-      ...(entry.additionalGrammar?.length
-        ? { additionalGrammar: entry.additionalGrammar.map((grammar) => ({ ...grammar })) }
-        : {}),
-    }
-  }
-
-  if (entry.category === 'adjective') {
-    return {
-      kind: 'word',
-      category: 'adjective',
-      headword: entry.headword,
-      secondaryForms: [...entry.secondaryForms],
-      meaning: entry.meaning,
-      adjectiveClass: entry.adjectiveClass,
-      ...(entry.primaryForm ? { primaryForm: entry.primaryForm } : {}),
-      ...(entry.primaryReading ? { primaryReading: entry.primaryReading } : {}),
-      ...(entry.additionalGrammar?.length
-        ? { additionalGrammar: entry.additionalGrammar.map((grammar) => ({ ...grammar })) }
-        : {}),
-    }
-  }
-
   return {
     kind: 'word',
-    category: entry.category,
+    categories: [...entry.categories],
     headword: entry.headword,
     secondaryForms: [...entry.secondaryForms],
     meaning: entry.meaning,
-    ...(entry.primaryForm ? { primaryForm: entry.primaryForm } : {}),
-    ...(entry.primaryReading ? { primaryReading: entry.primaryReading } : {}),
-    ...(entry.additionalGrammar?.length
-      ? { additionalGrammar: entry.additionalGrammar.map((grammar) => ({ ...grammar })) }
-      : {}),
+    ...(entry.verbClass ? { verbClass: entry.verbClass } : {}),
+    ...(entry.transitivity ? { transitivity: entry.transitivity } : {}),
+    ...(entry.adjectiveClass ? { adjectiveClass: entry.adjectiveClass } : {}),
   }
 }
 
 export function draftToEntry(draft: EntryDraft, existing?: Entry): Entry {
   const parsedDraft = normalizeEntryDraft(entryDraftSchema.parse(draft))
   const stamp = nowIso()
-  const sameList = existing ? listOfDraft(parsedDraft) === entryList(existing) : false
   const existingPosition =
     existing?.position ?? (existing ? Date.parse(existing.createdAt) || 0 : 0)
   return entrySchema.parse({
@@ -537,7 +458,7 @@ export function draftToEntry(draft: EntryDraft, existing?: Entry): Entry {
     id: existing?.id ?? newId(),
     createdAt: existing?.createdAt ?? stamp,
     updatedAt: stamp,
-    position: sameList ? existingPosition : Date.now(),
+    position: existing ? existingPosition : Date.now(),
     review: existing?.review ?? { ...DEFAULT_REVIEW_STATE },
   })
 }
@@ -554,28 +475,8 @@ export function normalizePatternHeadword(value: string) {
   return value.replace(/…+/gu, '...').replace(/．{2,}/gu, '...')
 }
 
-function normalizeAdditionalGrammar(value: {
-  category: WordCategory
-  additionalGrammar?: WordGrammar[]
-}) {
-  const seen = new Set<WordCategory>([value.category])
-  return (value.additionalGrammar ?? []).filter((grammar) => {
-    if (seen.has(grammar.category)) return false
-    seen.add(grammar.category)
-    return true
-  })
-}
-
 export function normalizeEntryDraft(draft: EntryDraft): EntryDraft {
-  if (draft.kind === 'word') {
-    const additionalGrammar = normalizeAdditionalGrammar(draft)
-    if (additionalGrammar.length === (draft.additionalGrammar?.length ?? 0)) return draft
-    const { additionalGrammar: _additional, ...rest } = draft
-    return {
-      ...rest,
-      ...(additionalGrammar.length ? { additionalGrammar } : {}),
-    } as EntryDraft
-  }
+  if (draft.kind === 'word') return draft
   const normalized = normalizePatternForms(draft.headword, draft.secondaryForms)
   if (normalized.headword === draft.headword && draft.secondaryForms.length === 0) return draft
   return {
@@ -585,15 +486,7 @@ export function normalizeEntryDraft(draft: EntryDraft): EntryDraft {
 }
 
 export function normalizeEntry(entry: Entry): Entry {
-  if (entry.kind === 'word') {
-    const additionalGrammar = normalizeAdditionalGrammar(entry)
-    if (additionalGrammar.length === (entry.additionalGrammar?.length ?? 0)) return entry
-    const { additionalGrammar: _additional, ...rest } = entry
-    return {
-      ...rest,
-      ...(additionalGrammar.length ? { additionalGrammar } : {}),
-    } as Entry
-  }
+  if (entry.kind === 'word') return entry
   const normalized = normalizePatternForms(entry.headword, entry.secondaryForms)
   if (normalized.headword === entry.headword && entry.secondaryForms.length === 0) {
     return entry
@@ -605,17 +498,70 @@ export function normalizeEntry(entry: Entry): Entry {
 }
 
 export function migrateStoredEntry(value: unknown): Entry {
+  const current = entrySchema.safeParse(value)
+  if (current.success) return normalizeEntry(current.data)
   const legacy = legacyEntrySchema.parse(value)
-  const { favorite, review, ...rest } = legacy
+  const { favorite, review, category: _category, ...rest } = legacy
+  const common = {
+    ...rest,
+    review: review ?? {
+      level: favorite ? 0 : 1,
+      lastReviewedAt: null,
+    },
+  }
+  if (legacy.kind === 'pattern') return normalizeEntry(entrySchema.parse(common))
   return normalizeEntry(
     entrySchema.parse({
-      ...rest,
-      review: review ?? {
-        level: favorite ? 0 : 1,
-        lastReviewedAt: null,
-      },
+      kind: 'word',
+      id: legacy.id,
+      createdAt: legacy.createdAt,
+      updatedAt: legacy.updatedAt,
+      ...(legacy.position !== undefined ? { position: legacy.position } : {}),
+      headword: legacy.headword,
+      secondaryForms: legacy.secondaryForms,
+      meaning: legacy.meaning,
+      categories: [legacy.category],
+      ...(legacy.category === 'verb'
+        ? {
+            verbClass: legacy.verbClass,
+            transitivity: legacy.transitivity,
+          }
+        : {}),
+      ...(legacy.category === 'adjective'
+        ? { adjectiveClass: legacy.adjectiveClass }
+        : {}),
+      review: common.review,
     }),
   )
+}
+
+export function migrateStoredDraft(value: unknown): EntryDraft {
+  const current = entryDraftSchema.safeParse(value)
+  if (current.success) return normalizeEntryDraft(current.data)
+  const legacy = legacyDraftSchema.parse(value)
+  if (legacy.kind === 'pattern') {
+    return normalizeEntryDraft(
+      entryDraftSchema.parse({
+        kind: 'pattern',
+        headword: legacy.headword,
+        secondaryForms: legacy.secondaryForms,
+        meaning: legacy.meaning,
+      }),
+    )
+  }
+  return entryDraftSchema.parse({
+    kind: 'word',
+    categories: [legacy.category],
+    headword: legacy.headword,
+    secondaryForms: legacy.secondaryForms,
+    meaning: legacy.meaning,
+    ...(legacy.category === 'verb'
+      ? { verbClass: legacy.verbClass, transitivity: legacy.transitivity }
+      : {}),
+    ...(legacy.category === 'adjective'
+      ? { adjectiveClass: legacy.adjectiveClass }
+      : {}),
+  })
 }
 
 export function migrateReviewScope(value: unknown): ReviewScope {
@@ -658,33 +604,46 @@ export function splitSecondaryForms(value: string) {
     .filter(Boolean)
 }
 
-function grammarTags(grammar: WordGrammar, includeCategory: boolean) {
+export function entryTags(
+  entry: Entry,
+  context: LibraryList | 'all' = 'all',
+): string[] {
+  if (entry.kind !== 'word') return []
+  return wordTags(entry, context)
+}
+
+export function draftTags(
+  draft: EntryDraft,
+  context: LibraryList | 'all' = 'all',
+): string[] {
+  if (draft.kind !== 'word') return []
+  return wordTags(draft, context)
+}
+
+function wordTags(
+  word: WordEntry | WordDraft,
+  context: LibraryList | 'all',
+) {
   const tags: string[] = []
-  if (includeCategory) tags.push(LIST_META[grammar.category].label)
-  if (grammar.category === 'verb') {
-    tags.push(grammar.verbClass, grammar.transitivity)
-  } else if (grammar.category === 'adjective') {
-    tags.push(grammar.adjectiveClass)
+  const hasVerb = word.categories.includes('verb')
+  const hasAdjective = word.categories.includes('adjective')
+  if (hasVerb) tags.push(word.verbClass!, word.transitivity!)
+  if (context !== 'all') {
+    for (const category of word.categories) {
+      if (
+        category !== context &&
+        (category === 'noun' || category === 'number' || category === 'other')
+      ) {
+        tags.push(LIST_META[category].label)
+      }
+    }
   }
+  if (hasAdjective) tags.push(word.adjectiveClass!)
   return tags
 }
 
-export function entryTags(entry: Entry): string[] {
-  if (entry.kind !== 'word') return []
-  return entryGrammars(entry).flatMap((grammar, index) =>
-    grammarTags(grammar, index > 0),
-  )
-}
-
-export function draftTags(draft: EntryDraft): string[] {
-  if (draft.kind !== 'word') return []
-  return entryGrammars(draft).flatMap((grammar, index) =>
-    grammarTags(grammar, index > 0),
-  )
-}
-
 export function listOfDraft(draft: EntryDraft): LibraryList {
-  return draft.kind === 'pattern' ? 'pattern' : draft.category
+  return draft.kind === 'pattern' ? 'pattern' : draft.categories[0]!
 }
 
 export function normalizeSearchText(value: string) {
@@ -699,10 +658,6 @@ export function searchableText(entry: Entry) {
       ...entry.secondaryForms,
       entry.meaning,
       ...lists.map((list) => LIST_META[list].label),
-      ...(entry.kind === 'word' ? entryGrammars(entry).flatMap((grammar) => [
-        grammar.form ?? '',
-        grammar.reading ?? '',
-      ]) : []),
       ...entryTags(entry),
     ].join(' '),
   )
